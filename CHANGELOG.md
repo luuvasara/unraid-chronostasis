@@ -2,6 +2,13 @@
 
 Copied by the build from the <CHANGES> block of unraid-chronostasis.plg; edit the .plg, not this file.
 
+## 2026.11.16a
+- An image difference now says whether each image can still be pulled. Chronostasis asks the two registries anonymously, the way docker pull does, and keeps each answer for 6 hours.
+- When your image can't be pulled any more and the template's image can, the guide says the template's image replaces it and shows how to change Repository. Example: vdsm/virtual-dsm on Docker Hub, now ghcr.io/vdsm/virtual-dsm.
+- When the template's image can't be pulled and yours can, the guide says your setting is the working one and that the template needs an update from its author.
+- A registry refuses a removed image and a private one the same way, so Chronostasis never says an image was deleted. With a login stored for that registry, or no clear answer, the old wording stays.
+- The registry check only connects to public addresses, follows no redirects, and asks for a token only at the registry itself or its own token service (auth.docker.io for Docker Hub, ghcr.io for lscr.io).
+
 ## 2026.11.12a
 - Hardened against hostile template data: values from the Community Applications feed, the template history index and template files are checked for type, length and characters before they are used, and links must be http or https.
 - The template history index is refused when its download is over 16 MB or it unpacks to over 96 MB (a gzip bomb), and entries that do not fit its format are dropped.

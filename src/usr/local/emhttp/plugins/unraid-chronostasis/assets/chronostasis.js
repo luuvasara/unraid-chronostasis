@@ -91,7 +91,10 @@
   };
   function findingText(f) {
     if (f.kind === 'address') return addressText[f.key] || f.key;
-    if (f.kind === 'image') return 'Old settings: ' + f.saved + '. Template: ' + f.label;
+    if (f.kind === 'image') {
+      var g = imageGuide(f);
+      return 'Old settings: ' + f.saved + '. Template: ' + f.label + (g === 'imageSavedGone' ? ' (yours can\'t be pulled any more)' : g === 'imageTemplateGone' ? ' (the template\'s can\'t be pulled any more)' : '');
+    }
     if (f.kind === 'moderation') return f.label + ': ' + f.text;
     if (f.kind === 'renamed') return 'Variable ' + f.from + ' in old settings, ' + f.label + ' in the template (' + f.name + ')';
     var t = f.type ? f.type + ' ' + f.label : f.label;
@@ -111,8 +114,22 @@
     other: ['The maintainer may have changed too much for this plugin to judge, so it does not upgrade this. A move can mean another author, image or way of storing data.', [LOOK, STAY, REINSTALL]],
     dead: ['The template address in use no longer answers. This plugin cannot tell why, so it has nothing to upgrade from.', ['Read the support thread, or look for the app in the Apps tab, to find out where it went.', STAY, REINSTALL]],
     missing: ['The template in use has no address, so this plugin cannot follow it. The app runs without one.', [STAY, 'A reinstall from the Apps tab gives it an address: remove the container, install the app and carry your settings over yourself. Removing a container does not remove its appdata folder.']],
-    image: ['Old settings and the template use different images. It can be the same app at a new registry, or too big a change by the maintainer for this plugin to judge, so it does not change the image.', [LOOK, 'If it is the same app at a new registry, you can change Repository yourself: Docker tab, Edit, then Apply.', STAY, REINSTALL]]
+    image: ['Old settings and the template use different images. It can be the same app at a new registry, or too big a change by the maintainer for this plugin to judge, so it does not change the image.', [LOOK, 'If it is the same app at a new registry, you can change Repository yourself: Docker tab, Edit, then Apply.', STAY, REINSTALL]],
+    imageSavedGone: ['Your image can\'t be pulled any more: its registry refuses it, as a registry does for an image that was removed or made private. The template\'s image can be pulled, so the template\'s image replaces it. Until you change it, Unraid cannot update this app, and a reinstall of the old image fails.',
+      ['Change Repository yourself: Docker tab, click the app, Edit, put the template\'s image in Repository (ex. ghcr.io/vdsm/virtual-dsm:latest), then Apply. The container is recreated with your settings; its appdata stays.', LOOK]],
+    imageTemplateGone: ['The template\'s image can\'t be pulled any more: its registry refuses it, as a registry does for an image that was removed or made private. Your image can be pulled, so your setting is the working one. The template needs an update from its author.',
+      ['Keep your setting. Press Dismiss to stop seeing this until the template changes again.', 'You can tell the template\'s author: the support link below goes to the app\'s support thread or issues.']]
   };
+  /* which guide fits an image difference: a side that can't be pulled settles it, when the other side can */
+  function imageGuide(f) {
+    if (f.savedState === 'unavailable' && f.templateState === 'ok') return 'imageSavedGone';
+    if (f.templateState === 'unavailable' && f.savedState === 'ok') return 'imageTemplateGone';
+    return 'image';
+  }
+  var STATE_WORD = { ok: 'can be pulled', unavailable: 'can\'t be pulled (the registry refuses it)', unknown: 'not checked (no clear answer from the registry)' };
+  function pullNote(f) {
+    return 'Asked the registries anonymously, as docker pull does: old settings ' + (STATE_WORD[f.savedState] || STATE_WORD.unknown) + '; template ' + (STATE_WORD[f.templateState] || STATE_WORD.unknown) + '.';
+  }
   function guide(key) {
     var g = GUIDE[key], d = el('div', 'cs-guide');
     if (!g) return d;
@@ -477,7 +494,8 @@
         below.push(mr);
       }
     } else if (f.kind === 'image') {
-      walk.appendChild(box); cmp(pv, ['', 'Value'], [['Old settings', 'Image', f.saved], ['Template', 'Image', f.label]]); below.push(guide('image'));
+      walk.appendChild(box); cmp(pv, ['', 'Value'], [['Old settings', 'Image', f.saved], ['Template', 'Image', f.label]]);
+      pv.appendChild(el('p', 'cs-muted', pullNote(f))); below.push(guide(imageGuide(f)));
     } else if (f.kind === 'address') {
       walk.appendChild(box); cmp(pv, ['', 'Address'], [['In use', 'Template address', f.saved || 'none', !f.saved], ['Current', 'Template address', f.feed || 'not listed', !f.feed]]); below.push(guide(f.key));
     }

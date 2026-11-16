@@ -8,6 +8,7 @@ fail=0; ok() { echo "ok   $*"; }; bad() { echo "FAIL $*"; fail=1; }
 php "$HERE/tests/detect-test.php" || fail=1
 php "$HERE/tests/upgrade-test.php" || fail=1
 php "$HERE/tests/hostile-test.php" || fail=1
+php "$HERE/tests/registry-test.php" || fail=1
 for f in "$P"/include/*.php "$P"/scripts/*.php; do php -l "$f" >/dev/null || bad "php -l $f"; done
 bash -n "$P/scripts/chronostasis" && ok "script syntax"
 command -v shellcheck >/dev/null && { shellcheck -S warning "$P/scripts/chronostasis" "$HERE/build.sh" && ok shellcheck || bad shellcheck; }
@@ -21,7 +22,7 @@ printf '%s' '{"cron":{"dockerCronFrequency":"daily"},"global":{"dockerUpdateAll"
 # the fixture feed counts as fresh by its file time, which depends on when the repository was checked out: use a copy made now,
 # and no download address, so a stale checkout can never fall back to the live feed
 cp "$HERE/tests/fixtures/feed.json" "$W/fresh.json"
-CS_FEED_URLS=http://127.0.0.1:9/none CS_AUTOUPDATE=$W/auto.json CS_TEMPLATES=$T CS_FCPFEED=$W/fresh.json CS_CACHE=$W/cache CS_RUN=$W/run CS_DOCKER=$W/docker CS_NO_URLCHECK=1 php "$P/scripts/check.php"; RC=$?
+CS_FEED_URLS=http://127.0.0.1:9/none CS_AUTOUPDATE=$W/auto.json CS_TEMPLATES=$T CS_FCPFEED=$W/fresh.json CS_CACHE=$W/cache CS_RUN=$W/run CS_DOCKER=$W/docker CS_NO_URLCHECK=1 CS_NO_REGISTRYCHECK=1 php "$P/scripts/check.php"; RC=$?
 [ "$RC" = 0 ] && [ -s "$W/cache/report.json" ] && [ -s "$W/cache/templates.json" ] && ok "check writes a report and the template data" || bad "check rc=$RC"
 AFTER=$(snap)
 [ "$BEFORE" = "$AFTER" ] && ok "the saved templates are untouched" || bad "templates changed"
@@ -29,7 +30,7 @@ N=$(python3 -I -c 'import json,sys; print(len(json.load(open(sys.argv[1]))["apps
 [ "$N" = 13 ] && ok "a template with no container is left out" || bad "apps: $N"
 python3 -I -c 'import json,sys; r=json.load(open(sys.argv[1])); sys.exit(0 if r["noContainer"]==1 and [a["name"] for a in r["apps"] if a["autoUpdated"]]==["alpha"] else 1)' "$W/cache/report.json" && ok "auto-updated app marked, template with no container counted" || bad "auto or noContainer"
 # the reused feed: fresh is used (above); stale, or with no field lists, must not be
-NOURL="CS_TEMPLATES=$T CS_FEED_URLS=http://127.0.0.1:9/none CS_RUN=$W/run3 CS_DOCKER=$W/docker CS_NO_URLCHECK=1"
+NOURL="CS_TEMPLATES=$T CS_FEED_URLS=http://127.0.0.1:9/none CS_RUN=$W/run3 CS_DOCKER=$W/docker CS_NO_URLCHECK=1 CS_NO_REGISTRYCHECK=1"
 cp "$HERE/tests/fixtures/feed.json" "$W/stale.json"; touch -d '2 days ago' "$W/stale.json"
 env $NOURL CS_CACHE=$W/c1 CS_FCPFEED=$W/stale.json php "$P/scripts/check.php" 2>/dev/null && bad "a stale feed copy was used" || ok "a feed copy over a day old is not used"
 python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1])); [a.pop("Config",None) for a in d["applist"]]; json.dump(d,open(sys.argv[2],"w"))' "$HERE/tests/fixtures/feed.json" "$W/small.json"

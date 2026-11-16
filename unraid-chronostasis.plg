@@ -2,12 +2,12 @@
 <!DOCTYPE PLUGIN [
   <!ENTITY name      "unraid-chronostasis">
   <!ENTITY author    "Chronostasis project">
-  <!ENTITY version   "2026.11.12a">
+  <!ENTITY version   "2026.11.16a">
   <!ENTITY gitURL    "https://raw.githubusercontent.com/luuvasara/unraid-chronostasis/main">
   <!ENTITY pluginURL "&gitURL;/&name;.plg">
   <!ENTITY pkg       "&name;-&version;-x86_64-1.txz">
   <!ENTITY pkgURL    "&gitURL;/packages/&pkg;">
-  <!ENTITY md5       "26a0a68150406192917800ff7a5c8e8c">
+  <!ENTITY md5       "87617c1cb8cd3a2831d702a52eee29b1">
 ]>
 <!-- Compares saved Docker templates with Community Applications and helps upgrade them through Unraid's form.
      Bump &version; on EVERY change (YYYY.MM.DD plus an optional letter); build.sh fills in &md5; and makes CHANGELOG.md from <CHANGES>, the one place to write the changes.
@@ -16,6 +16,12 @@
         launch="Settings/Chronostasis" pluginURL="&pluginURL;" support="https://github.com/luuvasara/unraid-chronostasis/issues">
 
 <CHANGES>
+###2026.11.16a
+- An image difference now says whether each image can still be pulled. Chronostasis asks the two registries anonymously, the way docker pull does, and keeps each answer for 6 hours.
+- When your image can't be pulled any more and the template's image can, the guide says the template's image replaces it and shows how to change Repository. Example: vdsm/virtual-dsm on Docker Hub, now ghcr.io/vdsm/virtual-dsm.
+- When the template's image can't be pulled and yours can, the guide says your setting is the working one and that the template needs an update from its author.
+- A registry refuses a removed image and a private one the same way, so Chronostasis never says an image was deleted. With a login stored for that registry, or no clear answer, the old wording stays.
+- The registry check only connects to public addresses, follows no redirects, and asks for a token only at the registry itself or its own token service (auth.docker.io for Docker Hub, ghcr.io for lscr.io).
 ###2026.11.12a
 - Hardened against hostile template data: values from the Community Applications feed, the template history index and template files are checked for type, length and characters before they are used, and links must be http or https.
 - The template history index is refused when its download is over 16 MB or it unpacks to over 96 MB (a gzip bomb), and entries that do not fit its format are dropped.

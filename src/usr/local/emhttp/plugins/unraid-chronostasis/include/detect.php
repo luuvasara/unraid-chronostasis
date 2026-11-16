@@ -224,6 +224,8 @@ function cs_match(array $t, array $idx): array {
   return ['entry' => null, 'how' => 'not found', 'confidence' => 'none', 'candidates' => 0];
 }
 
+function cs_state_word($s): string { return in_array($s, ['ok', 'unavailable'], true) ? $s : 'unknown'; }
+
 function cs_finding(string $kind, string $key, string $label, string $fp, array $extra = []): array {
   return ['kind' => $kind, 'key' => $key, 'label' => $label, 'fp' => substr(sha1($fp), 0, 12)] + $extra;
 }
@@ -325,9 +327,18 @@ function cs_to_check(array $f): bool {
   return !in_array($f['kind'], ['new', 'yours', 'required', 'default'], true) || !empty($f['warn']);
 }
 
+/* The two images of an image difference, old settings first, or [] when the images agree or there is no template.
+ * scripts/check.php asks the registries about these only (include/registry.php). */
+function cs_image_pair(array $t, array $idx): array {
+  $app = cs_match($t, $idx)['entry'];
+  if ($app === null || cs_repo_full((string)$app['Repository']) === cs_repo_full($t['repository'])) return [];
+  return [$t['repository'], (string)$app['Repository']];
+}
+
 /* One application: everything that differs from its current template. $http: status of the saved address, or null.
- * $history: what is known about earlier versions, by template address key; see cs_pair_guesses. Optional. */
-function cs_app(array $t, array $idx, ?int $http, array $history = []): array {
+ * $history: what is known about earlier versions, by template address key; see cs_pair_guesses. Optional.
+ * $images: image => ok, unavailable or unknown, from include/registry.php. Optional; missing means unknown. */
+function cs_app(array $t, array $idx, ?int $http, array $history = [], array $images = []): array {
   $m = cs_match($t, $idx);
   $app = $m['entry'];
   $r = ['name' => $t['name'], 'file' => $t['file'] ?? '', 'stamp' => $t['stamp'] ?? '', 'pinned' => $app ? cs_pinned($t['repository'], (string)$app['Repository']) : '', 'repository' => $t['repository'], 'how' => $m['how'], 'confidence' => $m['confidence'],
@@ -361,7 +372,8 @@ function cs_app(array $t, array $idx, ?int $http, array $history = []): array {
   }
   if ($app === null) return $r;
   if (cs_repo_full((string)$app['Repository']) !== cs_repo_full($t['repository'])) {
-    $r['findings'][] = cs_finding('image', 'repository', (string)$app['Repository'], (string)$app['Repository'], ['saved' => $t['repository']]);
+    $r['findings'][] = cs_finding('image', 'repository', (string)$app['Repository'], (string)$app['Repository'], ['saved' => $t['repository'],
+      'savedState' => cs_state_word($images[$t['repository']] ?? ''), 'templateState' => cs_state_word($images[(string)$app['Repository']] ?? '')]);
   }
   $R = cs_feed_fields($app);
   if (!$R) { $r['how'] .= ', the feed has no field list'; return $r; }
@@ -458,6 +470,8 @@ function cs_diagnosis(array $a, array $f): string {
     case 'default':
       return "The template default differs from the default in old settings. Your value is not affected.";
     case 'image':
+      if (($f['savedState'] ?? '') === 'unavailable' && ($f['templateState'] ?? '') === 'ok') return 'The image in old settings can\'t be pulled any more and the template\'s image can: the template names where this app is published now.';
+      if (($f['templateState'] ?? '') === 'unavailable' && ($f['savedState'] ?? '') === 'ok') return 'The template still names an image that can\'t be pulled any more, and the image in old settings can: old settings are the current side here.';
       return 'Old settings and the template name different images. It can be the same app on another registry, or another build: check the Project link before changing anything.';
     case 'address':
       if ($f['key'] === 'dead') return 'The address in old settings answers 404. Unraid does not use this address at run time, so nothing breaks, but it no longer shows where the template lives.';

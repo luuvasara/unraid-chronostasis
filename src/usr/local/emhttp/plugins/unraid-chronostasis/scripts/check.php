@@ -4,6 +4,7 @@
  * nothing to templates-user, starts no container and changes no setting. */
 require_once dirname(__DIR__) . '/include/lib.php';
 require_once dirname(__DIR__) . '/include/detect.php';
+require_once dirname(__DIR__) . '/include/registry.php';
 ini_set('memory_limit', '768M');
 $run = cs_path('run'); $cache = cs_path('cache');
 @mkdir($run, 0755, true); @mkdir($cache, 0755, true);
@@ -107,12 +108,16 @@ st('Checking the template addresses');
 $urls = [];
 foreach ($tpls as $t) if (preg_match('~^https?://~i', $t['url'])) $urls[$t['url']] = $t['url'];
 $codes = http_status($urls);
+st('Asking the registries about changed images');
+$want = [];
+foreach ($tpls as $t) foreach (cs_image_pair($t, $idx) as $img) $want[] = $img;
+$images = getenv('CS_NO_REGISTRYCHECK') ? [] : cs_image_states($want);
 st('Comparing');
 $apps = []; $tplData = [];
 $auto = cs_read_json(cs_path('autoupdate'));
 $history = cs_read_json(cs_path('history'));
 foreach ($tpls as $t) {
-  $a = cs_app($t, $idx, $codes[$t['url']] ?? null, $history);
+  $a = cs_app($t, $idx, $codes[$t['url']] ?? null, $history, $images);
   $entry = cs_match($t, $idx)['entry'];
   if ($entry) $tplData[$t['name']] = cs_template_data($entry);
   $a['autoUpdated'] = cs_auto_updated($auto, $t['name']);
