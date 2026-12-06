@@ -1,5 +1,6 @@
 #!/bin/bash
 # chronostasis check: start one check in the background. Exit 3 when one is already running.
+# chronostasis plugins: start one Plugins check (read-only, conflicts.php) in the background. Exit 3 when one is running.
 # chronostasis installed <previous version> <version>: the install message, from CHANGELOG.md.
 set -uo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -45,5 +46,19 @@ case ${1:-} in
     disown -a
     echo "Check started."
     ;;
-  *) echo "usage: chronostasis check | installed <previous> <version>" >&2; exit 2 ;;
+  plugins)
+    # the report goes to RAM (/tmp), like the template check's; the scan itself writes nothing else
+    CACHE=${CS_CACHE:-/tmp/unraid-chronostasis}
+    mkdir -p "$RUN" "$CACHE"
+    exec 9>"$RUN/plugins.lock"
+    flock -n 9 || { echo "A plugin check is already running."; exit 3; }
+    rm -f "$RUN/plugins-last.json"
+    # the subshell keeps the lock (fd 9) until the scan has ended and its exit code is saved: the page asks the lock
+    ( php -d memory_limit=768M "$HERE/conflicts.php" --out "$CACHE/plugins.json" >/dev/null 2>"$RUN/plugins.err" 9>&-
+      printf '{"rc":%d}' "$?" >"$RUN/plugins-last.json.$$" && mv "$RUN/plugins-last.json.$$" "$RUN/plugins-last.json"
+    ) >/dev/null 2>&1 &
+    disown -a
+    echo "Plugin check started."
+    ;;
+  *) echo "usage: chronostasis check | plugins | installed <previous> <version>" >&2; exit 2 ;;
 esac

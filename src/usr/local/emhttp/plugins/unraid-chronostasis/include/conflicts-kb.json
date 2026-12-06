@@ -1,0 +1,2630 @@
+{
+ "schema": 1,
+ "updated": "2026-12-07",
+ "about": "Curated plugin conflicts for Chronostasis. Every entry cites where its claim comes from, has the date it was added and a date by which it must be checked again. An entry past its recheck date is shown with that date, never silently. 'fcp' says whether Fix Common Problems flags the same thing (flags), could (candidate) or not (no).",
+ "classes": {
+  "runtime": {
+   "why": "Unraid 7 ships no python3 for plugins. Whatever provides it is another plugin or a package in /boot/extra, and removing that provider removes the command for every plugin that uses it, at once or at the next boot.",
+   "example": "python3 3.12.8 on a server can come from Cache Mover's package, not from a Python plugin.",
+   "resolution": [
+    "Note which plugin provides the command (shown above) before removing any plugin.",
+    "If you want a provider that exists for this purpose, install it first, reboot, and check this page again: the provider line must name it.",
+    "Only then remove the side-effect provider."
+   ],
+   "undo": "Reinstall the removed plugin from Apps, Previous Apps; its package comes back at the next boot.",
+   "sources": [
+    {
+     "ref": "https://github.com/jandrop/u-manager-companion/blob/66b361fbc31783700b2dec20f6bd5869d5b31052/scripts/apply.sh#L21-L24",
+     "date": "2026-12-07",
+     "quote": "Unraid 7.x stock does NOT include python3 in its base squashfs (it ships only when NerdTools, cache-mover or a similar plugin drags it in via /boot/extra/)."
+    },
+    {
+     "ref": "https://github.com/alturismo/unraid-cache-mover/blob/a146978ac368a8ec118eba3f5ce237a4d7e76ea3/cache-mover.plg#L306-L318",
+     "date": "2026-12-07",
+     "quote": "removepkg &plgPATH;/*.txz"
+    }
+   ],
+   "fcp": "candidate"
+  },
+  "smart": {
+   "why": "Every program that asks a drive for SMART data or its power state can wake it, unless it asks with a standby guard (smartctl -n standby) or checks the spin state first. Several plugins doing this on their own timers add up.",
+   "example": "A dashboard plugin polling every 20 seconds next to a history collector polling every 5 minutes.",
+   "resolution": [
+    "Keep the plugin whose view you use; turn off the polling (auto refresh, background SMART) in the others.",
+    "Measure: Unraid's Main page shows spin state; a disk that never spins down while idle is the sign."
+   ],
+   "undo": "Turn the polling back on in the plugin's settings.",
+   "sources": [
+    {
+     "ref": "https://forums.unraid.net/topic/201164-plugin-disk-viewer/",
+     "date": "2026-12-07",
+     "quote": "Refresh interval in seconds (widget default 20, tool default 10)"
+    },
+    {
+     "ref": "https://github.com/smartmontools/smartmontools/blob/e7b292e034b0384390d95da9e6044008c3f337d9/src/smartctl.8.in#L925-L927",
+     "date": "2026-12-07",
+     "quote": "It may be used to prevent a disk from being spun-up by \\fBsmartctl\\fP."
+    }
+   ],
+   "fcp": "no"
+  },
+  "fuse": {
+   "why": "A FUSE layer on /mnt/user sits between every program and Unraid's user shares: Docker, VMs, SMB and the mover see the plugin's daemon first. That is the plugin's purpose, but it widens what a fault in that plugin can affect, and two layers on the same mount point stack.",
+   "example": "Unwake mounts its daemon on top of /mnt/user, with Unraid's shfs underneath.",
+   "resolution": [
+    "Keep one FUSE layer per mount point.",
+    "Read the plugin's own notes on what happens when its daemon stops or updates before you rely on it."
+   ],
+   "undo": "Disable the plugin's service in its settings; its layer unmounts and /mnt/user is Unraid's shfs again.",
+   "sources": [
+    {
+     "ref": "https://forums.unraid.net/topic/201382-plugin-unwake/",
+     "date": "2026-12-07",
+     "quote": "a FUSE daemon that sits on top of /mnt/user - shfs stays mounted underneath"
+    }
+   ],
+   "fcp": "candidate"
+  },
+  "patch": {
+   "why": "A plugin that edits Unraid's own files works only on the Unraid versions its author tested. An Unraid update replaces the file, so the change goes away or no longer applies; two plugins editing the same file can undo each other.",
+   "example": "Docker Page Speedup patches DockerClient.php and docker_load, keeps .dpspeedup.orig copies, and rolls back when its check fails.",
+   "resolution": [
+    "Before an Unraid update: check that each patching plugin supports the new version.",
+    "If two plugins patch one file, keep one.",
+    "After an update: reload the page the plugin changes; if it misbehaves, remove the plugin, which restores Unraid's file (the plugin's removal step), and reboot if it does not."
+   ],
+   "undo": "Reinstall the plugin; it patches again.",
+   "sources": [
+    {
+     "ref": "https://github.com/ghzgod/unraid-docker-page-speedup/blob/f7bc130549e6a2e6340115d43432596a9ab53a72/docker.page.speedup.plg#L76-L78",
+     "date": "2026-12-07",
+     "quote": "writes only if all 4 exact anchors match (so it cleanly no-ops on any Unraid build whose code differs)"
+    },
+    {
+     "ref": "https://github.com/ghzgod/unraid-docker-page-speedup/blob/f7bc130549e6a2e6340115d43432596a9ab53a72/docker.page.speedup.plg#L164-L166",
+     "date": "2026-12-07",
+     "quote": "DCBAK=\"$DC.dpspeedup.orig\""
+    },
+    {
+     "ref": "https://github.com/ghzgod/unraid-docker-page-speedup/blob/f7bc130549e6a2e6340115d43432596a9ab53a72/docker.page.speedup.plg#L185-L190",
+     "date": "2026-12-07",
+     "quote": "template cache patch failed php -l, rolled back to stock"
+    }
+   ],
+   "fcp": "candidate"
+  },
+  "files": {
+   "why": "When two installed packages list the same file, each one unpacks its own copy to that path, so the copy in place is the one installed last; removing one package keeps the file while another installed package still lists it. Which copy a plugin then runs with depends on the install order.",
+   "example": "Two plugins that each ship their own copy of a shared library.",
+   "resolution": [
+    "Find out which plugins the packages belong to (shown above).",
+    "Ask the authors whether one can rely on the other's package, or remove one of the plugins.",
+    "Reboot after a removal: packages are installed again at boot, in plugin name order, and the copy in place can change."
+   ],
+   "undo": "Reinstall the removed plugin.",
+   "sources": [
+    {
+     "ref": "https://docs.slackware.com/slackbook:package_management",
+     "date": "2026-12-07",
+     "quote": "If that file is included in multiple installed packages, it will be skipped"
+    }
+   ],
+   "fcp": "candidate"
+  },
+  "tweak": {
+   "why": "Kernel and power settings have one value. When two plugins set the same one, the last writer wins: at boot, at array start (plugins' event scripts run in name order) and on each Apply, so the value can change without anyone pressing anything.",
+   "example": "autotweak and Tips and Tweaks both set the CPU governor; on a normal boot Tips and Tweaks writes last.",
+   "resolution": [
+    "Choose one plugin for each setting and set the other to leave it alone (its 'default' or 'disabled' choice).",
+    "Unraid's own setting (Power Mode for the governor) is applied first at boot and overwritten by any plugin that sets the same thing."
+   ],
+   "undo": "Set the option back in the plugin you changed.",
+   "sources": [
+    {
+     "ref": "https://github.com/unraid/webgui/blob/6ed056248a1ffa5d99f1bf4339aab43d50bddd68/sbin/emhttp_event#L95-L106",
+     "date": "2026-12-07",
+     "quote": "for Dir in /usr/local/emhttp/plugins/* ; do"
+    },
+    {
+     "ref": "https://github.com/fuzzy01/autotweak/blob/f1c9949308a10cb265a126075036c2a60b26dfbe/source/event/started#L2",
+     "date": "2026-12-07",
+     "quote": "/usr/local/emhttp/plugins/autotweak/scripts/autotweak apply"
+    },
+    {
+     "ref": "https://github.com/unraid/tips.and.tweaks/blob/285fcbbdcb5652f052fdbd9a65f1781cde657474/source/event/started#L2",
+     "date": "2026-12-07",
+     "quote": "/usr/local/emhttp/plugins/tips.and.tweaks/scripts/rc.tweaks apply"
+    },
+    {
+     "ref": "https://github.com/fuzzy01/autotweak/blob/f1c9949308a10cb265a126075036c2a60b26dfbe/autotweak.plg#L104-L105",
+     "date": "2026-12-07",
+     "quote": "/usr/local/emhttp/plugins/&name;/scripts/autotweak apply"
+    },
+    {
+     "ref": "https://github.com/unraid/webgui/blob/6ed056248a1ffa5d99f1bf4339aab43d50bddd68/sbin/emhttp_event#L96-L105",
+     "date": "2026-12-07",
+     "quote": "for Dir in /usr/local/emhttp/plugins/* ; do"
+    }
+   ],
+   "fcp": "no"
+  },
+  "flash": {
+   "why": "The USB flash drive has limited write endurance and holds the configuration. A plugin that writes a database or a log there every few minutes wears it out.",
+   "example": "Disk Talkers keeps history.sqlite3 in /boot/config/plugins/disk.talkers and writes it every 5 minutes.",
+   "resolution": [
+    "Check the plugin's settings for a storage location; move it to a pool (for example /mnt/cache/appdata/<plugin>).",
+    "If there is none, ask the author for one; a RAM copy with an occasional save is the usual answer."
+   ],
+   "undo": "Set the location back.",
+   "sources": [
+    {
+     "ref": "https://github.com/silkyclouds/unraid-disk-talkers/blob/2f001bf664a28f743529ea652b3a211ae35071e3/source/boot/config/plugins/disk.talkers/disk.talkers.cfg#L7-L8",
+     "date": "2026-12-07",
+     "quote": "HISTORY_FILE=\"/boot/config/plugins/disk.talkers/history.sqlite3\""
+    },
+    {
+     "ref": "https://github.com/silkyclouds/unraid-disk-talkers/blob/2f001bf664a28f743529ea652b3a211ae35071e3/source/usr/local/emhttp/plugins/disk.talkers/scripts/collector.py#L2770-L2781",
+     "date": "2026-12-07",
+     "quote": "history_store.record_payload("
+    },
+    {
+     "ref": "https://www.usenix.org/event/fast10/tech/full_papers/boboila.pdf",
+     "date": "2026-12-07",
+     "quote": "bits in a flash chip will fail after a limited number of writes"
+    }
+   ],
+   "fcp": "candidate"
+  },
+  "port": {
+   "why": "Two programs cannot listen on the same port; the second one fails to start, often with only a line in the log.",
+   "example": "Two plugins whose web services are both set to 8080: the one that starts second does not start.",
+   "resolution": [
+    "Change the port in the plugin's settings to a free one, then restart that service."
+   ],
+   "undo": "Set the old port back.",
+   "sources": [
+    {
+     "ref": "https://man7.org/linux/man-pages/man2/bind.2.html",
+     "date": "2026-12-07",
+     "quote": "EADDRINUSE The given address is already in use."
+    }
+   ],
+   "fcp": "no"
+  },
+  "cron": {
+   "why": "Two heavy jobs at the same time (parity check, mover, backup) slow each other and can keep disks spun up longer.",
+   "example": "A backup at 03:00 while the mover runs at 03:00.",
+   "resolution": [
+    "Move one job in its own settings; Timetable shows the free windows."
+   ],
+   "undo": "Set the old time back.",
+   "sources": [
+    {
+     "ref": "https://github.com/luuvasara/unraid-timetable/blob/456884b44dd53d15047d33c1988a437835f472db/src/usr/local/emhttp/plugins/unraid-timetable/include/Analyse.php#L210-L212",
+     "date": "2026-12-07",
+     "quote": "Pairs of run windows that overlap where it matters"
+    }
+   ],
+   "fcp": "no"
+  }
+ },
+ "runtimes": {
+  "python3": {
+   "package": "python3",
+   "providers_plugins": [
+    "dwpython",
+    "python.toolkit",
+    "NerdTools"
+   ],
+   "end_of_support": {
+    "dwpython": {
+     "date": "2026-11-30",
+     "source": "https://github.com/desertwitch/python-unRAID README (repo archived); CA feed 2026-12-04 Deprecated: True"
+    }
+   },
+   "consumers": [
+    {
+     "plugin": "disk.talkers",
+     "note": "collector does not start without it (https://github.com/silkyclouds/unraid-disk-talkers/blob/2f001bf664a28f743529ea652b3a211ae35071e3/disk.talkers.plg#L149-L155)"
+    },
+    {
+     "plugin": "docker.page.speedup",
+     "note": "patch rolls back without it (https://github.com/ghzgod/unraid-docker-page-speedup/blob/f7bc130549e6a2e6340115d43432596a9ab53a72/docker.page.speedup.plg#L185-L190)"
+    },
+    {
+     "plugin": "fejes.mover.monitor",
+     "note": "install aborts with no message without it (https://github.com/fejesgabortorrent-dot/unraid-fejes-mover-monitor/blob/56b52a39e28aebd0200f756aeca0effa0802e657/fejes.mover.monitor.plg#L6895)"
+    },
+    {
+     "plugin": "automover",
+     "note": "optional qBittorrent feature; Automover.page:317"
+    }
+   ],
+   "kb_eos": "python-dwpython-eos",
+   "kb_side": "runtime-side-effect",
+   "kb_several": "runtime-several",
+   "kb_missing": "runtime-missing",
+   "kb_orphan": "orphan-package"
+  },
+  "perl": {
+   "package": "perl",
+   "providers_plugins": [],
+   "consumers": [],
+   "kb_several": "runtime-several",
+   "kb_missing": "runtime-missing"
+  },
+  "node": {
+   "package": "nodejs",
+   "providers_plugins": [],
+   "consumers": [],
+   "kb_several": "runtime-several",
+   "kb_missing": "runtime-missing"
+  }
+ },
+ "knobs": [
+  {
+   "id": "governor",
+   "title": "the CPU governor",
+   "live": "/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor",
+   "ignore": [],
+   "kb": "autotweak-tipsandtweaks",
+   "target": "#scaling_governor$|^cpufreq:governor$#",
+   "intents": [
+    {
+     "plugin": "tips.and.tweaks",
+     "cfg": "/boot/config/plugins/tips.and.tweaks/tips.and.tweaks.cfg",
+     "key": "CPU_GOVERNOR",
+     "default": "performance",
+     "identity": true,
+     "source": "tips.and.tweaks default.cfg:13; rc.tweaks:465 + parse_plugin_cfg (Tweaks.page:17)"
+    },
+    {
+     "plugin": "autotweak",
+     "cfg": "/boot/config/plugins/autotweak/autotweak.cfg",
+     "key": "POWER_PROFILE",
+     "default": "balanced",
+     "map": {
+      "performance": "performance",
+      "balanced": "@schedutil-or-powersave",
+      "powersave": "powersave",
+      "powersupersave": "powersave"
+     },
+     "source": "autotweak default.cfg:1, scripts/autotweak apply() (power-mgmt-overlap/autotweak-main.sh:1584-1608), CONFIG :1816"
+    }
+   ]
+  },
+  {
+   "id": "turbo",
+   "title": "CPU turbo",
+   "live": "/sys/devices/system/cpu/intel_pstate/no_turbo",
+   "target": "#intel_pstate/no_turbo$|cpufreq/boost$#",
+   "intents": [
+    {
+     "plugin": "tips.and.tweaks",
+     "cfg": "/boot/config/plugins/tips.and.tweaks/tips.and.tweaks.cfg",
+     "key": "TURBO_BOOST",
+     "default": "yes",
+     "map": {
+      "yes": "on",
+      "no": "off"
+     },
+     "source": "tips.and.tweaks default.cfg:14, rc.tweaks:89"
+    },
+    {
+     "plugin": "autotweak",
+     "cfg": "/boot/config/plugins/autotweak/autotweak.cfg",
+     "key": "TURBO",
+     "default": "enable",
+     "map": {
+      "enable": "on",
+      "disable": "off"
+     },
+     "source": "autotweak default.cfg:2, apply() :1610-1614"
+    }
+   ]
+  },
+  {
+   "id": "aspm",
+   "title": "the PCIe ASPM policy",
+   "live": "/sys/module/pcie_aspm/parameters/policy",
+   "target": "#pcie_aspm/parameters/policy$#"
+  },
+  {
+   "id": "tcp",
+   "title": "TCP buffer sizes",
+   "live": "/proc/sys/net/core/rmem_max",
+   "target": "#/proc/sys/net/(core/[rw]mem_max|ipv4/tcp_[rw]mem)$|^sysctl:net\\.(core\\.[rw]mem_max|ipv4\\.tcp_[rw]mem)$#"
+  },
+  {
+   "id": "dirty",
+   "title": "vm.dirty_ratio",
+   "live": "/proc/sys/vm/dirty_ratio",
+   "target": "#/proc/sys/vm/dirty_(background_)?ratio$|^sysctl:vm\\.dirty_#"
+  },
+  {
+   "id": "vfs",
+   "title": "vm.vfs_cache_pressure",
+   "live": "/proc/sys/vm/vfs_cache_pressure",
+   "target": "#vfs_cache_pressure$#"
+  },
+  {
+   "id": "swappiness",
+   "title": "vm.swappiness",
+   "live": "/proc/sys/vm/swappiness",
+   "target": "#/proc/sys/vm/swappiness$|^sysctl:vm\\.swappiness$#"
+  },
+  {
+   "id": "alpm",
+   "title": "SATA link power management",
+   "target": "#link_power_management_policy$#"
+  },
+  {
+   "id": "apst",
+   "title": "NVMe power states (APST)",
+   "target": "#^nvme:apst$|nvme_core/parameters/(default_ps_max_latency_us|apst_[a-z_]+)$#"
+  },
+  {
+   "id": "cmdline",
+   "title": "kernel boot parameters in syslinux.cfg",
+   "ignore": [],
+   "target": "#^/boot/syslinux/syslinux\\.cfg$#"
+  }
+ ],
+ "entries": [
+  {
+   "id": "unwake-cachedirs",
+   "class": "overlap",
+   "severity": "warning",
+   "title": "Unwake and Dynamix Cache Directories are both installed",
+   "when": {
+    "all": [
+     {
+      "plugin": "unwake"
+     },
+     {
+      "any": [
+       {
+        "plugin": "dlandon.cache.dirs"
+       },
+       {
+        "plugin": "dynamix.cache.dirs"
+       },
+       {
+        "process": "cache_dirs"
+       }
+      ]
+     }
+    ]
+   },
+   "why": "Both keep folder listings from waking disks, in opposite ways: Cache Directories re-reads every folder over and over so the kernel keeps them, Unwake answers listings from its own copy in RAM. Unwake's author says to turn Cache Directories off when you use Unwake.",
+   "example": "Cache Directories' re-reading still runs under Unwake and keeps disks busy for nothing.",
+   "resolution": [
+    "Settings, Folder Caching: set Cache Directories to disabled (or remove the plugin).",
+    "Settings, Utilities, Unwake: if it offers to set vfs_cache_pressure back to 100, accept: Cache Directories may have left it low.",
+    "Watch spin-ups for a day on the Main page."
+   ],
+   "undo": "Disable Unwake and enable Folder Caching again; set vfs_cache_pressure as Cache Directories had it.",
+   "sources": [
+    {
+     "ref": "https://forums.unraid.net/topic/201382-plugin-unwake/",
+     "date": "2026-12-07",
+     "quote": "Then turn off Dynamix Cache Directories under Settings → Folder Caching ... If Cache Directories left vfs_cache_pressure at a low value, the settings page offers to set it back to 100."
+    }
+   ],
+   "added": "2026-12-06",
+   "recheck": "2027-01-06",
+   "fcp": "no"
+  },
+  {
+   "id": "vfs-pressure-left-low",
+   "class": "overlap",
+   "severity": "notice",
+   "title": "vfs_cache_pressure is below the kernel default while no Cache Directories runs",
+   "when": {
+    "all": [
+     {
+      "value": "/proc/sys/vm/vfs_cache_pressure",
+      "lt": 100
+     },
+     {
+      "not": {
+       "process": "cache_dirs"
+      }
+     },
+     {
+      "not": {
+       "plugin": "tips.and.tweaks"
+      }
+     }
+    ]
+   },
+   "why": "Cache Directories lowers vfs_cache_pressure so the kernel keeps folder entries longer. Without it, a low value is usually a leftover, unless you set it yourself.",
+   "example": "vfs_cache_pressure = 10 after Cache Directories was replaced by Unwake.",
+   "resolution": [
+    "If you did not set it on purpose: Unwake's settings page offers to set it to 100; otherwise run `sysctl vm.vfs_cache_pressure=100` and remove the line that sets it from your go file, if any."
+   ],
+   "undo": "Set the old value back the same way.",
+   "sources": [
+    {
+     "ref": "https://forums.unraid.net/topic/201382-plugin-unwake/",
+     "date": "2026-12-07",
+     "quote": "If Cache Directories left vfs_cache_pressure at a low value, the settings page offers to set it back to 100."
+    },
+    {
+     "ref": "https://docs.kernel.org/admin-guide/sysctl/vm.html#vfs-cache-pressure",
+     "date": "2026-12-07",
+     "quote": "Decreasing vfs_cache_pressure causes the kernel to prefer to retain dentry and inode caches."
+    }
+   ],
+   "added": "2026-12-06",
+   "recheck": "2027-01-06",
+   "fcp": "no"
+  },
+  {
+   "id": "diskviewer-dashboard",
+   "class": "overlap",
+   "severity": "info",
+   "title": "Disk Viewer shows the disks a second time on the Dashboard",
+   "when": {
+    "plugin": "diskviewer"
+   },
+   "why": "Disk Viewer's author describes it as a replacement for the per-pool tiles Unraid ships, so with both on the Dashboard the same disks appear twice, refreshed by two pollers.",
+   "example": "Unraid's Array and Pool tiles plus the Disk Viewer tile.",
+   "resolution": [
+    "Keep one view: hide Unraid's tiles on the Dashboard (tile menu), or hide sections in Disk Viewer's settings.",
+    "Set Disk Viewer's refresh interval to what you need; its default is 20 s for the tile."
+   ],
+   "undo": "Show the tile again.",
+   "sources": [
+    {
+     "ref": "https://forums.unraid.net/topic/201164-plugin-disk-viewer/",
+     "date": "2026-12-07",
+     "quote": "It replaces the per-pool widgets Unraid ships, which stop being useful once you have more than a handful of disks."
+    }
+   ],
+   "added": "2026-12-06",
+   "recheck": "2027-01-06",
+   "fcp": "no"
+  },
+  {
+   "id": "autotweak-tipsandtweaks",
+   "class": "overlap",
+   "severity": "info",
+   "title": "autotweak and Tips and Tweaks are both installed; both can set CPU power settings",
+   "when": {
+    "all": [
+     {
+      "plugin": "autotweak"
+     },
+     {
+      "plugin": "tips.and.tweaks"
+     }
+    ]
+   },
+   "why": "Both set the CPU governor and turbo. autotweak applies at install (every boot) and at array start; Tips and Tweaks at array start, after autotweak because event scripts run in name order. Unraid's Power Mode is applied before both and overwritten. The 'Same setting' findings below say whether their configured values differ.",
+   "example": "Power Mode says 'Best performance', autotweak 'balanced', Tips and Tweaks 'powersave': after boot the governor is powersave.",
+   "resolution": [
+    "Decide which plugin owns the governor and turbo.",
+    "In the other one, set the governor and turbo options to their 'no change' value.",
+    "Then set Unraid's Power Mode to the same choice, so a reboot with the array stopped gives the same result."
+   ],
+   "undo": "Set the options back.",
+   "sources": [
+    {
+     "ref": "https://github.com/unraid/webgui/blob/6ed056248a1ffa5d99f1bf4339aab43d50bddd68/sbin/emhttp_event#L96-L105",
+     "date": "2026-12-07",
+     "quote": "for Dir in /usr/local/emhttp/plugins/* ; do"
+    },
+    {
+     "ref": "https://github.com/unraid/webgui/blob/6ed056248a1ffa5d99f1bf4339aab43d50bddd68/etc/rc.d/rc.local#L224-L231",
+     "date": "2026-12-07",
+     "quote": "for PLUGIN in $CONFIG/plugins/*.plg; do"
+    },
+    {
+     "ref": "https://github.com/unraid/webgui/blob/6ed056248a1ffa5d99f1bf4339aab43d50bddd68/etc/rc.d/rc.cpufreq#L50-L53",
+     "date": "2026-12-07",
+     "quote": "CUSTOM_GOVERNOR=$(grep -Pom1 '^powermode=\"\\K[^\"]+' /boot/config/plugins/dynamix/dynamix.cfg)"
+    },
+    {
+     "ref": "https://github.com/unraid/webgui/blob/6ed056248a1ffa5d99f1bf4339aab43d50bddd68/etc/rc.d/rc.M#L121-L124",
+     "date": "2026-12-07",
+     "quote": "/etc/rc.d/rc.cpufreq start"
+    },
+    {
+     "ref": "https://github.com/fuzzy01/autotweak/blob/f1c9949308a10cb265a126075036c2a60b26dfbe/source/scripts/autotweak#L1896-L1913",
+     "date": "2026-12-07",
+     "quote": "set_scaling_governor \"schedutil\""
+    },
+    {
+     "ref": "https://github.com/unraid/tips.and.tweaks/blob/285fcbbdcb5652f052fdbd9a65f1781cde657474/source/scripts/rc.tweaks#L85-L86",
+     "date": "2026-12-07",
+     "quote": "set_governor \"$CPU_GOVERNOR\""
+    },
+    {
+     "ref": "https://github.com/unraid/tips.and.tweaks/pull/6",
+     "date": "2026-12-07",
+     "quote": "Leave the CPU governor to Unraid's Power Mode on Unraid 7.0 and later"
+    }
+   ],
+   "added": "2026-12-06",
+   "recheck": "2027-01-06",
+   "fcp": "no"
+  },
+  {
+   "id": "autotweak-tcp-disabled",
+   "class": "overlap",
+   "severity": "notice",
+   "title": "autotweak replaces Unraid's TCP buffer sizes even with its TCP tweak turned off",
+   "when": {
+    "all": [
+     {
+      "plugin": "autotweak"
+     },
+     {
+      "cfg": "/boot/config/plugins/autotweak/autotweak.cfg",
+      "key": "TWEAK_TCP",
+      "eq": "disable"
+     },
+     {
+      "value": "/proc/sys/net/core/rmem_max",
+      "eq": "33554432"
+     }
+    ]
+   },
+   "why": "With TWEAK_TCP=disable autotweak still calls its restore_tcp, which writes 32 MiB buffers (33554432) over whatever was set before. The finding is shown only when the live rmem_max is that value while the TCP tweak is off.",
+   "example": "rmem_max 33554432 although autotweak's TCP tweak is set to disable.",
+   "resolution": [
+    "Nothing breaks. If you want the earlier values back, reboot without autotweak, or ask its author whether 'disable' should leave the buffers alone."
+   ],
+   "undo": "Reapply autotweak.",
+   "sources": [
+    {
+     "ref": "https://github.com/fuzzy01/autotweak/blob/f1c9949308a10cb265a126075036c2a60b26dfbe/source/scripts/autotweak#L1381-L1390",
+     "date": "2026-12-07",
+     "quote": "sysctl -w net.core.rmem_max=33554432 > /dev/null"
+    },
+    {
+     "ref": "https://github.com/fuzzy01/autotweak/blob/f1c9949308a10cb265a126075036c2a60b26dfbe/source/scripts/autotweak#L1961-L1965",
+     "date": "2026-12-07",
+     "quote": "restore_tcp"
+    }
+   ],
+   "added": "2026-12-06",
+   "recheck": "2027-01-06",
+   "fcp": "no"
+  },
+  {
+   "id": "realtek-r8169-blacklist",
+   "class": "overlap",
+   "severity": "notice",
+   "title": "Several Realtek driver plugins share one r8169 blacklist file",
+   "when": {
+    "count_plugins": [
+     "unraid-r8125",
+     "unraid-r8126",
+     "unraid-r8127",
+     "unraid-r8168"
+    ],
+    "min": 2
+   },
+   "why": "Each of these plugins writes 'blacklist r8169' to /boot/config/modprobe.d/r8169.conf so its own driver gets the card. Their remove steps check each other only partly: removing one while r8127 (or r8126) stays can delete the blacklist the remaining one needs.",
+   "example": "Remove r8125 while r8127 stays: r8169.conf is gone and the in-kernel r8169 takes the card at the next boot.",
+   "resolution": [
+    "Keep only the driver plugin for the card you have (Tools, System Devices shows the chip).",
+    "After removing one, check that /boot/config/modprobe.d/r8169.conf still says 'blacklist r8169' before you reboot; if not, add the line back (Tools, System Drivers, r8169, or edit the file).",
+    "Fixed upstream once jinlife merges PR #20 (pending on 2026-12-06)."
+   ],
+   "undo": "Reinstall the removed plugin; it writes the blacklist again.",
+   "sources": [
+    {
+     "ref": "https://github.com/jinlife/unraid-r8125-r8152-driver/blob/3b68d305183f1f4eb55987cc0a463621e2bdc7a3/unraid-r8127.plg#L115-L116",
+     "date": "2026-12-07",
+     "quote": "echo \"blacklist r8169\" >> /boot/config/modprobe.d/r8169.conf"
+    },
+    {
+     "ref": "https://github.com/jinlife/unraid-r8125-r8152-driver/blob/3b68d305183f1f4eb55987cc0a463621e2bdc7a3/unraid-r8125.plg#L211-L215",
+     "date": "2026-12-07",
+     "quote": "if [ ! -f /boot/config/plugins/unraid-r8168.plg ] &amp;&amp; [ ! -f /boot/config/plugins/unraid-r8126.plg ]; then"
+    },
+    {
+     "ref": "https://github.com/jinlife/unraid-r8125-r8152-driver/pull/20",
+     "date": "2026-12-07",
+     "quote": "Keep the r8169 blacklist while the r8126 or r8127 plugin is still installed"
+    }
+   ],
+   "added": "2026-12-06",
+   "recheck": "2027-01-06",
+   "fcp": "candidate"
+  },
+  {
+   "id": "autotweak-r8125-conf",
+   "class": "overlap",
+   "severity": "info",
+   "title": "autotweak and Unraid's System Drivers page both write r8125.conf",
+   "when": {
+    "all": [
+     {
+      "plugin": "autotweak"
+     },
+     {
+      "any": [
+       {
+        "file": "/boot/config/modprobe.d/r8125.conf"
+       },
+       {
+        "file": "/boot/config/modprobe.d/r8168.conf"
+       }
+      ]
+     }
+    ]
+   },
+   "why": "autotweak writes 'options r8125 aspm=' (and r8168) files; Tools, System Drivers edits the same file. A change in one place can be overwritten by the other at the next apply.",
+   "example": "aspm=1 set in System Drivers, then autotweak's next apply writes its own value.",
+   "resolution": [
+    "Set the r8125 ASPM option in one place only: in autotweak if you use it for ASPM, otherwise in System Drivers with autotweak's NIC ASPM option left alone."
+   ],
+   "undo": "Set it back in the same place.",
+   "sources": [
+    {
+     "ref": "https://github.com/fuzzy01/autotweak/blob/f1c9949308a10cb265a126075036c2a60b26dfbe/source/scripts/autotweak#L604-L626",
+     "date": "2026-12-07",
+     "quote": "local filePath=\"/boot/config/modprobe.d/r8125.conf\""
+    },
+    {
+     "ref": "https://github.com/unraid/webgui/blob/6ed056248a1ffa5d99f1bf4339aab43d50bddd68/emhttp/plugins/dynamix/include/SysDrivers.php#L110",
+     "date": "2026-12-07",
+     "quote": "else $error = file_put_contents(\"/boot/config/modprobe.d/$module.conf\",$conf);"
+    }
+   ],
+   "added": "2026-12-06",
+   "recheck": "2027-01-06",
+   "fcp": "no"
+  },
+  {
+   "id": "dps-needs-python",
+   "class": "runtime",
+   "severity": "warning",
+   "title": "Docker Page Speedup is installed but python3 is missing: its patch cannot apply",
+   "when": {
+    "all": [
+     {
+      "plugin": "docker.page.speedup"
+     },
+     {
+      "not": {
+       "file": "/usr/bin/python3"
+      }
+     }
+    ]
+   },
+   "why": "The patch is a python3 script. Without python3 it fails, rolls back, and the log blames 'php -l', so the page is simply not faster.",
+   "example": "syslog: 'template cache patch failed php -l, rolled back to stock'.",
+   "resolution": [
+    "Install a python3 provider (see the runtime finding for options), then reinstall Docker Page Speedup or reboot."
+   ],
+   "undo": "Nothing changed.",
+   "sources": [
+    {
+     "ref": "https://github.com/ghzgod/unraid-docker-page-speedup/blob/f7bc130549e6a2e6340115d43432596a9ab53a72/docker.page.speedup.plg#L185-L190",
+     "date": "2026-12-07",
+     "quote": "template cache patch failed php -l, rolled back to stock"
+    }
+   ],
+   "added": "2026-12-06",
+   "recheck": "2027-01-06",
+   "fcp": "candidate"
+  },
+  {
+   "id": "simplemover-movertuning",
+   "class": "overlap",
+   "severity": "notice",
+   "title": "Simple Mover and Mover Tuning both change how the mover runs",
+   "when": {
+    "all": [
+     {
+      "plugin": "simple-mover"
+     },
+     {
+      "plugin": "ca.mover.tuning"
+     }
+    ]
+   },
+   "why": "Community Applications notes that Simple Mover disables Unraid's mover when it is enabled, and that Mover Tuning modifies stock system files. With both, which rules apply to a move is not obvious.",
+   "example": "Mover Tuning's age filter set, but Simple Mover moves on its own schedule.",
+   "resolution": [
+    "Use one of them; disable or remove the other.",
+    "Check Settings, Scheduler, Mover afterwards."
+   ],
+   "undo": "Re-enable the other plugin.",
+   "sources": [
+    {
+     "ref": "Community Applications feed (https://raw.githubusercontent.com/Squidly271/AppFeed/master/applicationFeed.json), entry Simple Mover by alturismo, field CAComment",
+     "date": "2026-12-04",
+     "quote": "Note that when you enable the operation of this plugin that the operation of Unraid's mover is disabled."
+    },
+    {
+     "ref": "Community Applications feed (https://raw.githubusercontent.com/Squidly271/AppFeed/master/applicationFeed.json), entry Mover Tuning by masterwishx, field CAComment",
+     "date": "2026-12-04",
+     "quote": "This plugin modifies stock system files and may cause issues with your system"
+    }
+   ],
+   "added": "2026-12-06",
+   "recheck": "2027-01-06",
+   "fcp": "no"
+  },
+  {
+   "id": "dwpython-iscsi",
+   "class": "runtime",
+   "severity": "notice",
+   "title": "Python 3 for UNRAID and iSCSI Target both bring Python",
+   "when": {
+    "all": [
+     {
+      "plugin": "dwpython"
+     },
+     {
+      "plugin": "iSCSIgui"
+     }
+    ]
+   },
+   "why": "Python 3 for UNRAID refuses to install next to iSCSI Target because iSCSI's package carries its own Python, and the two clashed in 2025.",
+   "example": "dwpython install stops with a message naming iSCSI.",
+   "resolution": [
+    "Keep the one you need; Python 3 for UNRAID is end of support since 2026-11-30 anyway."
+   ],
+   "undo": "Reinstall.",
+   "sources": [
+    {
+     "ref": "https://github.com/desertwitch/python-unRAID/blob/16012889090765616ae0e860e489607b783624b8/plugin/dwpython.plg#L34-L35",
+     "date": "2026-12-07",
+     "quote": "fix: disallow install at the same time with iSCSI (also installs Python)"
+    },
+    {
+     "ref": "https://github.com/desertwitch/python-unRAID/blob/16012889090765616ae0e860e489607b783624b8/plugin/dwpython.plg#L80-L90",
+     "date": "2026-12-07",
+     "quote": "The reason is that 'iSCSI' installs a conflicting Python version."
+    },
+    {
+     "ref": "https://github.com/desertwitch/python-unRAID/blob/1742588d840f73bb55e4782c32260f6dfcc605f0/README.md#L4-L5",
+     "date": "2026-12-07",
+     "quote": "Plugin Advisory: End of Support on 30.11.2026"
+    }
+   ],
+   "added": "2026-12-06",
+   "recheck": "2027-01-06",
+   "fcp": "no"
+  },
+  {
+   "id": "python-dwpython-eos",
+   "class": "runtime",
+   "severity": "warning",
+   "title": "python3 comes from a plugin past its end of support",
+   "why": "Python 3 for UNRAID reached its end of support on 2026-11-30; its repository is archived. It keeps working while installed, but gets no fixes, and its author plans none for future Unraid versions.",
+   "example": "Plugins that use python3 still run; the CA entry shows Deprecated.",
+   "resolution": [
+    "Nothing is urgent: leave it installed while it works.",
+    "Plan a replacement before an Unraid upgrade: a provider that is maintained, or plugins that bundle their own Python.",
+    "When you switch: install the new provider, reboot, check the provider line here, then remove Python 3 for UNRAID."
+   ],
+   "undo": "Reinstall Python 3 for UNRAID from Previous Apps (it stays installable).",
+   "sources": [
+    {
+     "ref": "https://github.com/desertwitch/python-unRAID/blob/1742588d840f73bb55e4782c32260f6dfcc605f0/README.md#L1-L5",
+     "date": "2026-12-07",
+     "quote": "This software package is considered **EOL** and **no longer supported**."
+    },
+    {
+     "ref": "https://github.com/desertwitch/python-unRAID",
+     "date": "2026-12-07",
+     "quote": "support will end on 30.11.2026. From that date, the plugin stays installable as-is, but without any guarantee of stability or usability"
+    }
+   ],
+   "added": "2026-12-06",
+   "recheck": "2027-01-06",
+   "fcp": "candidate"
+  },
+  {
+   "id": "runtime-side-effect",
+   "class": "runtime",
+   "severity": "notice",
+   "title": "A command other plugins use comes with an unrelated plugin",
+   "why": "The plugin installs the command for itself. Removing it removes the command for every other plugin, without a warning.",
+   "example": "Cache Mover installs python3 3.12.8 only if no other python3 is there; on a server with no Python plugin it is then the python3 every plugin uses.",
+   "resolution": [
+    "Do not remove that plugin without a replacement provider in place.",
+    "If you want a dedicated provider: install it, reboot, check this page names it, then remove the other plugin if you no longer need it."
+   ],
+   "undo": "Reinstall the plugin.",
+   "sources": [
+    {
+     "ref": "https://github.com/alturismo/unraid-cache-mover/blob/a146978ac368a8ec118eba3f5ce237a4d7e76ea3/cache-mover.plg#L217-L241",
+     "date": "2026-12-07",
+     "quote": "install python only if not installed by other plugin or /boot/extra or already installed"
+    },
+    {
+     "ref": "https://github.com/alturismo/unraid-cache-mover/blob/a146978ac368a8ec118eba3f5ce237a4d7e76ea3/cache-mover.plg#L306-L318",
+     "date": "2026-12-07",
+     "quote": "removepkg &plgPATH;/*.txz"
+    }
+   ],
+   "added": "2026-12-06",
+   "recheck": "2027-01-06",
+   "fcp": "candidate"
+  },
+  {
+   "id": "runtime-several",
+   "class": "runtime",
+   "severity": "notice",
+   "title": "Several plugins would install the same command at boot",
+   "why": "Nothing coordinates who owns /usr/bin/python3. /boot/extra is installed first, then the plugins in name order; the last package installed owns the file until the next boot, and some providers skip installing when another one is there.",
+   "example": "Cache Mover skips its python3 when dwpython.plg exists; Python Toolkit leaves a real python3 file alone.",
+   "resolution": [
+    "Keep one provider; remove the others' packages by removing the plugin or the /boot/extra file.",
+    "If you keep several, the order shown above is the one that decides."
+   ],
+   "undo": "Put the package or plugin back.",
+   "sources": [
+    {
+     "ref": "https://github.com/unraid/webgui/blob/6ed056248a1ffa5d99f1bf4339aab43d50bddd68/etc/rc.d/rc.local#L189-L193",
+     "date": "2026-12-07",
+     "quote": "log \"Installing /boot/extra packages\""
+    },
+    {
+     "ref": "https://github.com/unraid/webgui/blob/6ed056248a1ffa5d99f1bf4339aab43d50bddd68/etc/rc.d/rc.local#L222-L231",
+     "date": "2026-12-07",
+     "quote": "for PLUGIN in $CONFIG/plugins/*.plg; do"
+    },
+    {
+     "ref": "https://github.com/Kurotaku-sama/unraid.python.toolkit/blob/537ac363ec06c695655aad522c9554347bb214b2/source/php/helper_commands.php#L3-L7",
+     "date": "2026-12-07",
+     "quote": "Anything without that marker belongs to the system or another plugin and is never removed or overwritten"
+    },
+    {
+     "ref": "https://github.com/alturismo/unraid-cache-mover/blob/a146978ac368a8ec118eba3f5ce237a4d7e76ea3/cache-mover.plg#L217-L222",
+     "date": "2026-12-07",
+     "quote": "install python only if not installed by other plugin or /boot/extra or already installed"
+    }
+   ],
+   "added": "2026-12-06",
+   "recheck": "2027-01-06",
+   "fcp": "candidate"
+  },
+  {
+   "id": "runtime-missing",
+   "class": "runtime",
+   "severity": "warning",
+   "title": "A command plugins use is missing",
+   "why": "Unraid 7 ships no python3; plugins that need it fail, some without a message.",
+   "example": "Fejes Mover Monitor's install aborts silently; Disk Talkers' collector does not start.",
+   "resolution": [
+    "Install a provider. Options on 2026-12-06: Python Toolkit (young, one author), NerdTools fork (one author), or the plugin's own bundled runtime if it has one. Check each one's last release and support thread first."
+   ],
+   "undo": "Remove the provider again.",
+   "sources": [
+    {
+     "ref": "https://github.com/fejesgabortorrent-dot/unraid-fejes-mover-monitor/blob/56b52a39e28aebd0200f756aeca0effa0802e657/fejes.mover.monitor.plg#L6895",
+     "date": "2026-12-07",
+     "quote": "command -v python3 >/dev/null || exit 1"
+    },
+    {
+     "ref": "https://github.com/silkyclouds/unraid-disk-talkers/blob/2f001bf664a28f743529ea652b3a211ae35071e3/disk.talkers.plg#L149-L155",
+     "date": "2026-12-07",
+     "quote": "Disk Talkers is installed, but the collector was not started."
+    },
+    {
+     "ref": "https://github.com/Kurotaku-sama/unraid.python.toolkit",
+     "date": "2026-12-07",
+     "quote": "Python Toolkit repository, created 2026-12-01 (GitHub API created_at 2026-12-01T03:02:31Z), 1 contributor"
+    },
+    {
+     "ref": "https://github.com/andrebrait/unRAID-NerdTools",
+     "date": "2026-12-07",
+     "quote": "forked from UnRAIDES/unRAID-NerdTools (GitHub API created_at 2026-11-10T11:05:24Z)"
+    }
+   ],
+   "added": "2026-12-06",
+   "recheck": "2027-01-06",
+   "fcp": "candidate"
+  },
+  {
+   "id": "orphan-package",
+   "class": "leftover",
+   "severity": "warning",
+   "title": "A package of a plugin that is not installed",
+   "why": "The package was installed from a plugin's folder, but that plugin is gone. It stays until the next boot, or forever if it sits in /boot/extra.",
+   "example": "python3 from /boot/config/plugins/cache-mover after Cache Mover was removed without a reboot.",
+   "resolution": [
+    "Reboot: packages from a folder without a plugin are not installed again.",
+    "If the folder still holds the .txz and you do not reinstall the plugin, delete the folder after checking it holds no settings you want."
+   ],
+   "undo": "Reinstall the plugin.",
+   "sources": [
+    {
+     "ref": "https://github.com/unraid/webgui/blob/6ed056248a1ffa5d99f1bf4339aab43d50bddd68/etc/rc.d/rc.local#L222-L231",
+     "date": "2026-12-07",
+     "quote": "for PLUGIN in $CONFIG/plugins/*.plg; do"
+    }
+   ],
+   "added": "2026-12-06",
+   "recheck": "2027-01-06",
+   "fcp": "candidate"
+  },
+  {
+   "id": "os-obsolete",
+   "class": "retired",
+   "severity": "info",
+   "title": "Unraid retired this plugin",
+   "why": "Unraid moves these plugins to plugins-error at every boot because the feature is built in now.",
+   "example": "flash.remount, dynamix.file.manager, theme.engine.",
+   "resolution": [
+    "Delete the file from /boot/config/plugins-error when you no longer need it; nothing uses it."
+   ],
+   "undo": "None needed.",
+   "sources": [
+    {
+     "ref": "https://github.com/unraid/webgui/blob/6ed056248a1ffa5d99f1bf4339aab43d50bddd68/etc/rc.d/rc.local#L102-L128",
+     "date": "2026-12-07",
+     "quote": "log \"moving obsolete plugin $PLUGIN.plg to $CONFIG/plugins-error\""
+    }
+   ],
+   "added": "2026-12-06",
+   "recheck": "2027-06-06",
+   "fcp": "no"
+  },
+  {
+   "id": "ca-blacklist",
+   "class": "feed",
+   "severity": "error",
+   "title": "Blacklisted plugin",
+   "why": "Community Applications blacklists a plugin for data loss, security problems or a broken install.",
+   "example": "Speedtest (dmacias72): 'This plugin appears to be completely broken'.",
+   "resolution": [
+    "Remove it (Plugins tab).",
+    "If a replacement is named above, install that."
+   ],
+   "undo": "None advised.",
+   "sources": [
+    {
+     "ref": "https://github.com/unraid/community.applications/blob/421503751b758f0b0bbfd6ce6a150e9ec6cf72c8/source/community.applications/usr/local/emhttp/plugins/community.applications/include/helpers.php#L1130",
+     "date": "2026-12-07",
+     "quote": "$template['Blacklist'] = filter_var($template['Blacklist']??null,FILTER_VALIDATE_BOOLEAN);"
+    },
+    {
+     "ref": "https://github.com/unraid/fix.common.problems/blob/8427246c3a3c1f1516f1d48b04feb37e0d4dae16/source/fix.common.problems/usr/local/emhttp/plugins/fix.common.problems/include/tests.php#L770-L783",
+     "date": "2026-12-07",
+     "quote": "if ( isset($caModeration[$pluginURL]['Blacklist']) ) {"
+    },
+    {
+     "ref": "Community Applications feed (https://raw.githubusercontent.com/Squidly271/AppFeed/master/applicationFeed.json), entry Speedtest by dmacias72, field ModeratorComment",
+     "date": "2026-12-04",
+     "quote": "This plugin appears to be completely broken"
+    }
+   ],
+   "added": "2026-12-06",
+   "recheck": "2027-06-06",
+   "fcp": "flags"
+  },
+  {
+   "id": "ca-deprecated",
+   "class": "feed",
+   "severity": "warning",
+   "title": "Deprecated plugin, with a successor named by Community Applications",
+   "why": "Its author or the CA moderators stopped maintaining it; it may still work.",
+   "example": "Python 3 for UNRAID (end of support 2026-11-30).",
+   "resolution": [
+    "The moderator comment above names the successor. Check that it supports your Unraid version (its Apps page shows the minimum).",
+    "Check what depends on the old plugin on this page (runtime findings) before removing it.",
+    "Install the successor first, then remove the old plugin."
+   ],
+   "undo": "Reinstall from Previous Apps.",
+   "sources": [
+    {
+     "ref": "https://github.com/unraid/fix.common.problems/blob/8427246c3a3c1f1516f1d48b04feb37e0d4dae16/source/fix.common.problems/usr/local/emhttp/plugins/fix.common.problems/include/tests.php#L785-L787",
+     "date": "2026-12-07",
+     "quote": "While this plugin should still be functional, it is not recommended to continue to use it."
+    }
+   ],
+   "added": "2026-12-06",
+   "recheck": "2027-06-06",
+   "fcp": "flags"
+  },
+  {
+   "id": "ca-deprecated-nosuccessor",
+   "class": "feed",
+   "severity": "warning",
+   "title": "Deprecated plugin, no successor named by Community Applications",
+   "why": "Its author or the CA moderators stopped maintaining it; it may still work. Community Applications names no successor, so any plugin listed as the same plugin from another maintainer is a candidate only: Chronostasis has not assessed it.",
+   "example": "Network UPS Tools (NUT) for UNRAID by desertwitch, deprecated 2026-11-05; a fork of the same repository by andrebrait is in CA under a new file name (nut3.plg), and CA names neither as the successor.",
+   "resolution": [
+    "Compare the candidates on the facts shown (maintainer, in CA since, last version, downloads in CA, minimum Unraid), and read their support pages. The choice is yours; none is recommended here.",
+    "Keeping the deprecated plugin is also a choice: it keeps working until an Unraid update breaks it, and nobody will fix it then.",
+    "Check what depends on it on this page (runtime findings) before removing it.",
+    "If you switch: install the new plugin, check it works, then remove the old one."
+   ],
+   "undo": "Reinstall from Previous Apps.",
+   "sources": [
+    {
+     "ref": "https://github.com/unraid/fix.common.problems/blob/8427246c3a3c1f1516f1d48b04feb37e0d4dae16/source/fix.common.problems/usr/local/emhttp/plugins/fix.common.problems/include/tests.php#L785-L787",
+     "date": "2026-12-07",
+     "quote": "if ( isset($caModeration[$pluginURL]['Deprecated']) ) {"
+    },
+    {
+     "ref": "Community Applications feed (https://raw.githubusercontent.com/Squidly271/AppFeed/master/applicationFeed.json), entry Network UPS Tools (NUT) for UNRAID by desertwitch, field Deprecated",
+     "date": "2026-12-04",
+     "quote": "\"Deprecated\":true"
+    },
+    {
+     "ref": "Community Applications feed (https://raw.githubusercontent.com/Squidly271/AppFeed/master/applicationFeed.json), entry Network UPS Tools (NUT) v3 by andrebrait, field PluginURL",
+     "date": "2026-12-04",
+     "quote": "https://raw.githubusercontent.com/andrebrait/NUT-unRAID/master/plugin/nut3.plg"
+    },
+    {
+     "ref": "https://github.com/desertwitch/unraid-plugins/commit/42281886b3ec5349bfd0b28b07f5caeb394e0ad4",
+     "date": "2026-12-07",
+     "quote": "+<Deprecated>True</Deprecated>"
+    },
+    {
+     "ref": "https://github.com/andrebrait/NUT-unRAID",
+     "date": "2026-12-07",
+     "quote": "forked from desertwitch/NUT-unRAID"
+    }
+   ],
+   "added": "2026-12-06",
+   "recheck": "2027-06-06",
+   "fcp": "flags"
+  },
+  {
+   "id": "ca-deprecatedmaxver",
+   "class": "feed",
+   "severity": "warning",
+   "title": "Deprecated for this Unraid version",
+   "why": "Community Applications treats the plugin as deprecated on Unraid versions newer than DeprecatedMaxVer.",
+   "example": "Config Editor: DeprecatedMaxVer 6.10.0-rc3.",
+   "resolution": [
+    "As for a deprecated plugin: find the successor, check dependants, then switch."
+   ],
+   "undo": "Reinstall from Previous Apps.",
+   "sources": [
+    {
+     "ref": "https://github.com/unraid/community.applications/blob/421503751b758f0b0bbfd6ce6a150e9ec6cf72c8/source/community.applications/usr/local/emhttp/plugins/community.applications/include/helpers.php#L1132-L1133",
+     "date": "2026-12-07",
+     "quote": "if ( ($template['DeprecatedMaxVer']??null) && version_compare($GLOBALS['caSettings']['unRaidVersion'],$template['DeprecatedMaxVer'],\">\") )"
+    },
+    {
+     "ref": "https://github.com/unraid/community.applications/blob/421503751b758f0b0bbfd6ce6a150e9ec6cf72c8/source/community.applications/usr/local/emhttp/plugins/community.applications/include/helpers.php#L1352-L1353",
+     "date": "2026-12-07",
+     "quote": "if ( ($template[\"DeprecatedMaxVer\"]??null) && version_compare($GLOBALS['caSettings']['unRaidVersion'],$template[\"DeprecatedMaxVer\"],\">\") )"
+    },
+    {
+     "ref": "Community Applications feed (https://raw.githubusercontent.com/Squidly271/AppFeed/master/applicationFeed.json), entry Config Editor by Andrew Zawadzki, field DeprecatedMaxVer",
+     "date": "2026-12-04",
+     "quote": "6.10.0-rc3"
+    }
+   ],
+   "added": "2026-12-06",
+   "recheck": "2027-06-06",
+   "fcp": "candidate"
+  },
+  {
+   "id": "ca-maxver",
+   "class": "feed",
+   "severity": "warning",
+   "title": "Marked incompatible with this Unraid version",
+   "why": "The author or moderators set a maximum Unraid version; above it the plugin may not work or may break pages.",
+   "example": "Theme Engine (Skitals): MaxVer 7.0.9, 'A replacement fork ... is now available within Apps'.",
+   "resolution": [
+    "Install the named replacement if any, then remove this plugin.",
+    "The plugin manager also refuses to install it above its own max at boot (moves it to plugins-error)."
+   ],
+   "undo": "None advised.",
+   "sources": [
+    {
+     "ref": "https://github.com/unraid/community.applications/blob/421503751b758f0b0bbfd6ce6a150e9ec6cf72c8/source/community.applications/usr/local/emhttp/plugins/community.applications/include/helpers.php#L1236",
+     "date": "2026-12-07",
+     "quote": "if ( ($template['MaxVer']??null) && ( version_compare($template['MaxVer'],$GLOBALS['caSettings']['unRaidVersion']) < 0 ) ) return false;"
+    },
+    {
+     "ref": "https://github.com/unraid/fix.common.problems/blob/8427246c3a3c1f1516f1d48b04feb37e0d4dae16/source/fix.common.problems/usr/local/emhttp/plugins/fix.common.problems/include/tests.php#L1180-L1210",
+     "date": "2026-12-07",
+     "quote": "if ( ! versionCheck($app) ) {"
+    },
+    {
+     "ref": "https://github.com/unraid/webgui/blob/6ed056248a1ffa5d99f1bf4339aab43d50bddd68/emhttp/plugins/dynamix.plugin.manager/scripts/plugin#L725-L733",
+     "date": "2026-12-07",
+     "quote": "write(\"plugin: installed Unraid version is too high, require at most version $max\\n\");"
+    },
+    {
+     "ref": "Community Applications feed (https://raw.githubusercontent.com/Squidly271/AppFeed/master/applicationFeed.json), entry Theme Engine by Justin Nolan / Skitals, field ModeratorComment",
+     "date": "2026-12-04",
+     "quote": "A replacement fork of this plugin which is compatible is now available within Apps."
+    }
+   ],
+   "added": "2026-12-06",
+   "recheck": "2027-06-06",
+   "fcp": "flags"
+  },
+  {
+   "id": "ca-requires",
+   "class": "feed",
+   "severity": "warning",
+   "title": "A requirement is missing",
+   "why": "The plugin's CA entry names a file that must exist (another plugin, a driver); it does not.",
+   "example": "NUT Actions requires /var/log/plugins/nut-dw.plg.",
+   "resolution": [
+    "Install what the requirement names, or remove this plugin."
+   ],
+   "undo": "Remove the installed requirement again.",
+   "sources": [
+    {
+     "ref": "Community Applications feed (https://raw.githubusercontent.com/Squidly271/AppFeed/master/applicationFeed.json), entry NUT Actions by ich777, field RequiresFile",
+     "date": "2026-12-04",
+     "quote": "/var/log/plugins/nut-dw.plg"
+    },
+    {
+     "ref": "https://github.com/unraid/community.applications/blob/421503751b758f0b0bbfd6ce6a150e9ec6cf72c8/source/community.applications/usr/local/emhttp/plugins/community.applications/skins/Narrow/skin.php#L242-L247",
+     "date": "2026-12-07",
+     "quote": "if (is_string($RequiresFile ?? null) && trim($RequiresFile) !== \"\" && !is_file($RequiresFile)) {"
+    }
+   ],
+   "added": "2026-12-06",
+   "recheck": "2027-06-06",
+   "fcp": "candidate"
+  },
+  {
+   "id": "ca-requires-deprecated",
+   "class": "feed",
+   "severity": "notice",
+   "title": "Asks for a deprecated plugin",
+   "why": "The plugin's requirement text names a plugin that is now deprecated, so following its advice leads to a dead end.",
+   "example": "Disk Talkers requires 'Python 3 for UNRAID (6.11+)'.",
+   "resolution": [
+    "Any provider of what is required works; see the runtime findings.",
+    "Tell the plugin's author the requirement text is out of date."
+   ],
+   "undo": "None needed.",
+   "sources": [
+    {
+     "ref": "Community Applications feed (https://raw.githubusercontent.com/Squidly271/AppFeed/master/applicationFeed.json), entry Disk Talkers by meaning, field Requires",
+     "date": "2026-12-04",
+     "quote": "Python 3 for UNRAID (6.11+)"
+    },
+    {
+     "ref": "https://github.com/silkyclouds/unraid-disk-talkers/blob/2f001bf664a28f743529ea652b3a211ae35071e3/disk.talkers.plg#L149-L155",
+     "date": "2026-12-07",
+     "quote": "Install 'Python 3 for UNRAID (6.11+)' from Community Applications,"
+    }
+   ],
+   "added": "2026-12-06",
+   "recheck": "2027-01-06",
+   "fcp": "candidate"
+  },
+  {
+   "id": "ca-comment",
+   "class": "feed",
+   "severity": "info",
+   "title": "Community Applications note",
+   "why": "Moderators attach notes about known side effects.",
+   "example": "Unraid Modern App Store: 'There may be issues with Community Applications (Apps) with this plugin installed, even if it's not enabled'.",
+   "resolution": [
+    "Read the note; act only if it describes something you see."
+   ],
+   "undo": "None needed.",
+   "sources": [
+    {
+     "ref": "Community Applications feed (https://raw.githubusercontent.com/Squidly271/AppFeed/master/applicationFeed.json), entry Unraid Modern App Store by ghzgod, field CAComment",
+     "date": "2026-12-04",
+     "quote": "There may be issues with Community Applications (Apps) with this plugin installed, even if it's not enabled"
+    }
+   ],
+   "added": "2026-12-06",
+   "recheck": "2027-06-06",
+   "fcp": "no"
+  },
+  {
+   "id": "modprobe-options-twice",
+   "class": "modprobe",
+   "severity": "warning",
+   "title": "Module options set in more than one file",
+   "why": "modprobe reads every file in /etc/modprobe.d (Unraid copies /boot/config/modprobe.d there at boot); two files setting the same option for one module make the result depend on file order.",
+   "example": "options r8125 aspm=0 in one file and aspm=1 in another.",
+   "resolution": [
+    "Keep the option in one file; the System Drivers page shows each module's file."
+   ],
+   "undo": "Restore the file from a flash backup.",
+   "sources": [
+    {
+     "ref": "https://man7.org/linux/man-pages/man5/modprobe.d.5.html",
+     "date": "2026-12-07",
+     "quote": "All configuration files are sorted in lexicographic order, regardless of the directory they reside in."
+    },
+    {
+     "ref": "https://github.com/unraid/webgui/blob/6ed056248a1ffa5d99f1bf4339aab43d50bddd68/etc/rc.d/rc.modules.local#L49-L53",
+     "date": "2026-12-07",
+     "quote": "find $MODPROBE -type f -exec install -p -m 0644 \"{}\" /etc/modprobe.d \\;"
+    }
+   ],
+   "added": "2026-12-06",
+   "recheck": "2027-06-06",
+   "fcp": "no"
+  },
+  {
+   "id": "modprobe-blacklisted-loaded",
+   "class": "modprobe",
+   "severity": "notice",
+   "title": "Blacklisted module is loaded",
+   "why": "A blacklist takes effect at boot; a module loaded now was loaded before the blacklist was written, or by another module that needs it.",
+   "example": "r8169 loaded after a Realtek driver plugin was installed without a reboot.",
+   "resolution": [
+    "Reboot, then check again."
+   ],
+   "undo": "None needed.",
+   "sources": [
+    {
+     "ref": "https://man7.org/linux/man-pages/man5/modprobe.d.5.html",
+     "date": "2026-12-07",
+     "quote": "the blacklist keyword indicates that all of that particular module's internal aliases are to be ignored."
+    }
+   ],
+   "added": "2026-12-06",
+   "recheck": "2027-06-06",
+   "fcp": "no"
+  },
+  {
+   "id": "modprobe-shared-file",
+   "class": "modprobe",
+   "severity": "notice",
+   "title": "Plugins share one modprobe file",
+   "why": "When two plugins write and delete the same file, removing one can remove a line the other one needs.",
+   "example": "r8169.conf written by four Realtek driver plugins.",
+   "resolution": [
+    "Before removing one of them, note the file's content; check it after the removal and before the reboot."
+   ],
+   "undo": "Put the line back.",
+   "sources": [
+    {
+     "ref": "https://github.com/jinlife/unraid-r8125-r8152-driver/blob/3b68d305183f1f4eb55987cc0a463621e2bdc7a3/unraid-r8127.plg#L111-L116",
+     "date": "2026-12-07",
+     "quote": "echo \"blacklist r8169\" >> /boot/config/modprobe.d/r8169.conf"
+    },
+    {
+     "ref": "https://github.com/jinlife/unraid-r8125-r8152-driver/blob/3b68d305183f1f4eb55987cc0a463621e2bdc7a3/unraid-r8168.plg#L186-L191",
+     "date": "2026-12-07",
+     "quote": "sed -i '/blacklist r8169/d' /boot/config/modprobe.d/r8169.conf 2>/dev/null"
+    }
+   ],
+   "added": "2026-12-06",
+   "recheck": "2027-01-06",
+   "fcp": "no"
+  },
+  {
+   "id": "cron-overlap",
+   "class": "cron",
+   "severity": "info",
+   "title": "Jobs start at the same time",
+   "added": "2026-12-06",
+   "recheck": "2027-06-06",
+   "why": "Two jobs that read or write a lot at once slow each other.",
+   "example": "Two backups at 03:00.",
+   "resolution": [
+    "Move one job in its plugin's settings."
+   ],
+   "undo": "Set the old time back.",
+   "sources": [
+    {
+     "ref": "https://github.com/unraid/webgui/blob/6ed056248a1ffa5d99f1bf4339aab43d50bddd68/sbin/update_cron#L6-L12",
+     "date": "2026-12-07",
+     "quote": "cat /boot/config/plugins/${plugin%.*}/*.cron 2>/dev/null"
+    }
+   ],
+   "fcp": "no"
+  },
+  {
+   "id": "flash-writer",
+   "class": "flash",
+   "severity": "notice",
+   "title": "Recent writes to the flash drive",
+   "added": "2026-12-06",
+   "recheck": "2027-01-06",
+   "why": "Frequent writes wear the boot flash drive.",
+   "example": "A history database updated every 5 minutes.",
+   "resolution": [
+    "Move the plugin's data to a pool if it offers a setting; else ask its author."
+   ],
+   "undo": "Set the location back.",
+   "sources": [
+    {
+     "ref": "https://github.com/silkyclouds/unraid-disk-talkers/blob/2f001bf664a28f743529ea652b3a211ae35071e3/source/boot/config/plugins/disk.talkers/disk.talkers.cfg#L7-L8",
+     "date": "2026-12-07",
+     "quote": "HISTORY_SAMPLE_INTERVAL=\"300\""
+    },
+    {
+     "ref": "https://www.usenix.org/event/fast10/tech/full_papers/boboila.pdf",
+     "date": "2026-12-07",
+     "quote": "bits in a flash chip will fail after a limited number of writes"
+    }
+   ],
+   "fcp": "candidate"
+  },
+  {
+   "id": "boot-extra",
+   "class": "leftover",
+   "severity": "info",
+   "title": "Packages in /boot/extra",
+   "added": "2026-12-06",
+   "recheck": "2027-06-06",
+   "why": "Unraid installs every package in /boot/extra at every boot, before plugins; no plugin owns or removes them, so they outlive the tool that put them there.",
+   "example": "A tool installed by putting its package in /boot/extra stays at every boot after the plugin that put it there is removed.",
+   "resolution": [
+    "Keep the ones you use; delete the others from /boot/extra and reboot."
+   ],
+   "undo": "Copy the file back and reboot.",
+   "sources": [
+    {
+     "ref": "https://github.com/unraid/webgui/blob/6ed056248a1ffa5d99f1bf4339aab43d50bddd68/etc/rc.d/rc.local#L189-L193",
+     "date": "2026-12-07",
+     "quote": "log \"Installing /boot/extra packages\""
+    }
+   ],
+   "fcp": "no"
+  },
+  {
+   "id": "plugins-error",
+   "class": "leftover",
+   "severity": "info",
+   "title": "Plugin not installed at boot",
+   "added": "2026-12-06",
+   "recheck": "2027-06-06",
+   "why": "Unraid moves a plugin to plugins-error when it fails to install at boot or its version limits exclude this Unraid.",
+   "example": "A plugin with max 7.0.9 on 7.4.0.",
+   "resolution": [
+    "Reinstall from Apps if a compatible version exists; otherwise delete the file."
+   ],
+   "undo": "None needed.",
+   "sources": [
+    {
+     "ref": "https://github.com/unraid/webgui/blob/6ed056248a1ffa5d99f1bf4339aab43d50bddd68/emhttp/plugins/dynamix.plugin.manager/scripts/plugin#L725-L733",
+     "date": "2026-12-07",
+     "quote": "move($plugin_file, \"$boot-error\");"
+    },
+    {
+     "ref": "https://github.com/unraid/webgui/blob/6ed056248a1ffa5d99f1bf4339aab43d50bddd68/emhttp/plugins/dynamix.plugin.manager/scripts/plugin#L778-L782",
+     "date": "2026-12-07",
+     "quote": "move($plugin_file, \"$boot-error\");"
+    }
+   ],
+   "fcp": "no"
+  }
+ ],
+ "stock": {
+  "about": "Unraid's own files of Unraid 7.4.1, from unraid/webgui tag 7.4.1, commit 6ed056248a1ffa5d99f1bf4339aab43d50bddd68 (2026-11-18), https://github.com/unraid/webgui/tree/6ed056248a1ffa5d99f1bf4339aab43d50bddd68: emhttp_files = every file under emhttp/plugins/<emhttp_dirs> (installed as /usr/local/emhttp/plugins/), files = sbin/* (installed as /usr/local/sbin) and etc/rc.d/* (installed as /etc/rc.d). Regenerate per Unraid release with tests/conflicts/gen-stock.php. flash_dirs: Unraid's own settings folders on the flash drive (webgui etc/rc.d/rc.local:59-60).",
+  "emhttp_dirs": [
+   "dynamix",
+   "dynamix.apcupsd",
+   "dynamix.docker.manager",
+   "dynamix.gui.search",
+   "dynamix.plugin.manager",
+   "dynamix.vm.manager",
+   "unRAIDServer"
+  ],
+  "files": [
+   "/etc/rc.d/rc.0",
+   "/etc/rc.d/rc.4",
+   "/etc/rc.d/rc.4.local",
+   "/etc/rc.d/rc.6",
+   "/etc/rc.d/rc.K",
+   "/etc/rc.d/rc.M",
+   "/etc/rc.d/rc.S",
+   "/etc/rc.d/rc.S.cont",
+   "/etc/rc.d/rc.acpid",
+   "/etc/rc.d/rc.apcupsd",
+   "/etc/rc.d/rc.atd",
+   "/etc/rc.d/rc.avahidaemon",
+   "/etc/rc.d/rc.avahidnsconfd",
+   "/etc/rc.d/rc.bind",
+   "/etc/rc.d/rc.cgconfig",
+   "/etc/rc.d/rc.cgred",
+   "/etc/rc.d/rc.cgroup2unraid",
+   "/etc/rc.d/rc.cpufreq",
+   "/etc/rc.d/rc.crond",
+   "/etc/rc.d/rc.dnsmasq",
+   "/etc/rc.d/rc.docker",
+   "/etc/rc.d/rc.elogind",
+   "/etc/rc.d/rc.font",
+   "/etc/rc.d/rc.inet1",
+   "/etc/rc.d/rc.inet1.conf",
+   "/etc/rc.d/rc.inet2",
+   "/etc/rc.d/rc.inetd",
+   "/etc/rc.d/rc.ip_forward",
+   "/etc/rc.d/rc.kadmind",
+   "/etc/rc.d/rc.keymap",
+   "/etc/rc.d/rc.kpropd",
+   "/etc/rc.d/rc.krb5kdc",
+   "/etc/rc.d/rc.library.source",
+   "/etc/rc.d/rc.libvirt",
+   "/etc/rc.d/rc.local",
+   "/etc/rc.d/rc.local_shutdown",
+   "/etc/rc.d/rc.loop",
+   "/etc/rc.d/rc.mcelog",
+   "/etc/rc.d/rc.messagebus",
+   "/etc/rc.d/rc.modules",
+   "/etc/rc.d/rc.modules.local",
+   "/etc/rc.d/rc.mysqld",
+   "/etc/rc.d/rc.nfsd",
+   "/etc/rc.d/rc.nginx",
+   "/etc/rc.d/rc.ntpd",
+   "/etc/rc.d/rc.openldap",
+   "/etc/rc.d/rc.php-fpm",
+   "/etc/rc.d/rc.ptpd",
+   "/etc/rc.d/rc.rpc",
+   "/etc/rc.d/rc.rsyslogd",
+   "/etc/rc.d/rc.runlog",
+   "/etc/rc.d/rc.samba",
+   "/etc/rc.d/rc.saslauthd",
+   "/etc/rc.d/rc.serial",
+   "/etc/rc.d/rc.setterm",
+   "/etc/rc.d/rc.smartd",
+   "/etc/rc.d/rc.sshd",
+   "/etc/rc.d/rc.sysstat",
+   "/etc/rc.d/rc.sysvinit",
+   "/etc/rc.d/rc.udev",
+   "/etc/rc.d/rc.wireguard",
+   "/etc/rc.d/rc.wireless",
+   "/etc/rc.d/rc.wsdd2",
+   "/usr/local/sbin/create_network_ini",
+   "/usr/local/sbin/diagnostics",
+   "/usr/local/sbin/emcmd",
+   "/usr/local/sbin/emhttp",
+   "/usr/local/sbin/emhttp_event",
+   "/usr/local/sbin/inet",
+   "/usr/local/sbin/language",
+   "/usr/local/sbin/mdcmd",
+   "/usr/local/sbin/monitor_interface",
+   "/usr/local/sbin/monitor_nchan",
+   "/usr/local/sbin/mount_image",
+   "/usr/local/sbin/mover",
+   "/usr/local/sbin/mover.old",
+   "/usr/local/sbin/newperms",
+   "/usr/local/sbin/plugin",
+   "/usr/local/sbin/powerdown",
+   "/usr/local/sbin/publish",
+   "/usr/local/sbin/qemu",
+   "/usr/local/sbin/rclone_config_init",
+   "/usr/local/sbin/samba",
+   "/usr/local/sbin/savepcidata",
+   "/usr/local/sbin/sdspin",
+   "/usr/local/sbin/set_ncq",
+   "/usr/local/sbin/smartctl_type",
+   "/usr/local/sbin/sriov",
+   "/usr/local/sbin/sriov-setvfs.sh",
+   "/usr/local/sbin/sriov-vfsettings.sh",
+   "/usr/local/sbin/ttyd-exec",
+   "/usr/local/sbin/update_cron",
+   "/usr/local/sbin/upgrade",
+   "/usr/local/sbin/use_ssl",
+   "/usr/local/sbin/vfio-pci",
+   "/usr/local/sbin/vfio-pci-bind.sh",
+   "/usr/local/sbin/virtiofsd",
+   "/usr/local/sbin/zenstates"
+  ],
+  "flash_dirs": [
+   "dynamix",
+   "dockerMan"
+  ],
+  "emhttp_files": [
+   "dynamix.apcupsd/LICENSE",
+   "dynamix.apcupsd/UPSdetails.page",
+   "dynamix.apcupsd/UPSsettings.page",
+   "dynamix.apcupsd/apcupsd.notify",
+   "dynamix.apcupsd/default.cfg",
+   "dynamix.apcupsd/event/driver_loaded",
+   "dynamix.apcupsd/include/UPSstatus.php",
+   "dynamix.apcupsd/include/update.apcupsd.php",
+   "dynamix.apcupsd/sheets/UPSsettings.css",
+   "dynamix.docker.manager/AddContainer.page",
+   "dynamix.docker.manager/Docker.page",
+   "dynamix.docker.manager/DockerContainers.page",
+   "dynamix.docker.manager/DockerSettings.page",
+   "dynamix.docker.manager/LICENSE",
+   "dynamix.docker.manager/UpdateContainer.page",
+   "dynamix.docker.manager/default.cfg",
+   "dynamix.docker.manager/images/question.png",
+   "dynamix.docker.manager/images/tailscale.png",
+   "dynamix.docker.manager/include/ContainerManager.php",
+   "dynamix.docker.manager/include/CreateDocker.php",
+   "dynamix.docker.manager/include/DockerClient.php",
+   "dynamix.docker.manager/include/DockerContainers.php",
+   "dynamix.docker.manager/include/DockerUpdate.php",
+   "dynamix.docker.manager/include/Events.php",
+   "dynamix.docker.manager/include/Helpers.php",
+   "dynamix.docker.manager/include/PruneConfig.php",
+   "dynamix.docker.manager/include/UpdateConfig.php",
+   "dynamix.docker.manager/include/UserPrefs.php",
+   "dynamix.docker.manager/javascript/addDocker.js",
+   "dynamix.docker.manager/javascript/docker.js",
+   "dynamix.docker.manager/javascript/markdown.js",
+   "dynamix.docker.manager/log.htm",
+   "dynamix.docker.manager/nchan/docker_load",
+   "dynamix.docker.manager/nchan/tailscale_status",
+   "dynamix.docker.manager/scripts/container_size",
+   "dynamix.docker.manager/scripts/derive_gateway",
+   "dynamix.docker.manager/scripts/docker",
+   "dynamix.docker.manager/scripts/docker_init",
+   "dynamix.docker.manager/scripts/docker_rm",
+   "dynamix.docker.manager/scripts/dockerconfig",
+   "dynamix.docker.manager/scripts/dockerupdate",
+   "dynamix.docker.manager/scripts/fixDescriptions",
+   "dynamix.docker.manager/scripts/rebuild_container",
+   "dynamix.docker.manager/scripts/update_container",
+   "dynamix.docker.manager/sheets/AddContainer.css",
+   "dynamix.docker.manager/sheets/CreateDocker.css",
+   "dynamix.docker.manager/sheets/DockerContainers.css",
+   "dynamix.docker.manager/sheets/DockerSettings.css",
+   "dynamix.docker.manager/system/Docker",
+   "dynamix.gui.search/gui_search.page",
+   "dynamix.gui.search/include/exec.php",
+   "dynamix.gui.search/sheets/gui_search.css",
+   "dynamix.plugin.manager/PluginHelpers.page",
+   "dynamix.plugin.manager/PluginInstall.page",
+   "dynamix.plugin.manager/Plugins.page",
+   "dynamix.plugin.manager/PluginsError.page",
+   "dynamix.plugin.manager/PluginsStale.page",
+   "dynamix.plugin.manager/include/Downgrade.php",
+   "dynamix.plugin.manager/include/PluginHelpers.php",
+   "dynamix.plugin.manager/include/ShowChanges.php",
+   "dynamix.plugin.manager/include/ShowPlugins.php",
+   "dynamix.plugin.manager/post-hooks/post_plugin_checks",
+   "dynamix.plugin.manager/pre-hooks/pre_plugin_checks",
+   "dynamix.plugin.manager/scripts/PluginAPI.php",
+   "dynamix.plugin.manager/scripts/checkall",
+   "dynamix.plugin.manager/scripts/language",
+   "dynamix.plugin.manager/scripts/languagecheck",
+   "dynamix.plugin.manager/scripts/multiplugin",
+   "dynamix.plugin.manager/scripts/plugin",
+   "dynamix.plugin.manager/scripts/plugin_rm",
+   "dynamix.plugin.manager/scripts/plugincheck",
+   "dynamix.plugin.manager/scripts/showchanges",
+   "dynamix.plugin.manager/sheets/Update.css",
+   "dynamix.vm.manager/AddVM.page",
+   "dynamix.vm.manager/UpdateVM.page",
+   "dynamix.vm.manager/VMMachines.page",
+   "dynamix.vm.manager/VMSettings.page",
+   "dynamix.vm.manager/VMTemplates.page",
+   "dynamix.vm.manager/VMUsageStats.page",
+   "dynamix.vm.manager/VMs.page",
+   "dynamix.vm.manager/include/Fedora-virtio-isos.php",
+   "dynamix.vm.manager/include/UserPrefs.php",
+   "dynamix.vm.manager/include/VMMachines.php",
+   "dynamix.vm.manager/include/VMManager.php",
+   "dynamix.vm.manager/include/VMajax.php",
+   "dynamix.vm.manager/include/VMedit.php",
+   "dynamix.vm.manager/include/libvirt.php",
+   "dynamix.vm.manager/include/libvirt_helpers.php",
+   "dynamix.vm.manager/javascript/dynamix.vm.manager.js",
+   "dynamix.vm.manager/javascript/vmmanager.js",
+   "dynamix.vm.manager/nchan/vm_usage",
+   "dynamix.vm.manager/novnc/.github/ISSUE_TEMPLATE/bug_report.md",
+   "dynamix.vm.manager/novnc/.github/ISSUE_TEMPLATE/config.yml",
+   "dynamix.vm.manager/novnc/.github/ISSUE_TEMPLATE/feature_request.md",
+   "dynamix.vm.manager/novnc/.github/workflows/deploy.yml",
+   "dynamix.vm.manager/novnc/.github/workflows/lint.yml",
+   "dynamix.vm.manager/novnc/.github/workflows/test.yml",
+   "dynamix.vm.manager/novnc/.github/workflows/translate.yml",
+   "dynamix.vm.manager/novnc/.gitignore",
+   "dynamix.vm.manager/novnc/.gitmodules",
+   "dynamix.vm.manager/novnc/LICENSE.txt",
+   "dynamix.vm.manager/novnc/app/error-handler.js",
+   "dynamix.vm.manager/novnc/app/images/alt.svg",
+   "dynamix.vm.manager/novnc/app/images/clipboard.svg",
+   "dynamix.vm.manager/novnc/app/images/connect.svg",
+   "dynamix.vm.manager/novnc/app/images/ctrl.svg",
+   "dynamix.vm.manager/novnc/app/images/ctrlaltdel.svg",
+   "dynamix.vm.manager/novnc/app/images/disconnect.svg",
+   "dynamix.vm.manager/novnc/app/images/drag.svg",
+   "dynamix.vm.manager/novnc/app/images/error.svg",
+   "dynamix.vm.manager/novnc/app/images/esc.svg",
+   "dynamix.vm.manager/novnc/app/images/expander.svg",
+   "dynamix.vm.manager/novnc/app/images/fullscreen.svg",
+   "dynamix.vm.manager/novnc/app/images/handle.svg",
+   "dynamix.vm.manager/novnc/app/images/handle_bg.svg",
+   "dynamix.vm.manager/novnc/app/images/icons/Makefile",
+   "dynamix.vm.manager/novnc/app/images/icons/novnc-120x120.png",
+   "dynamix.vm.manager/novnc/app/images/icons/novnc-144x144.png",
+   "dynamix.vm.manager/novnc/app/images/icons/novnc-152x152.png",
+   "dynamix.vm.manager/novnc/app/images/icons/novnc-16x16.png",
+   "dynamix.vm.manager/novnc/app/images/icons/novnc-192x192.png",
+   "dynamix.vm.manager/novnc/app/images/icons/novnc-24x24.png",
+   "dynamix.vm.manager/novnc/app/images/icons/novnc-32x32.png",
+   "dynamix.vm.manager/novnc/app/images/icons/novnc-48x48.png",
+   "dynamix.vm.manager/novnc/app/images/icons/novnc-60x60.png",
+   "dynamix.vm.manager/novnc/app/images/icons/novnc-64x64.png",
+   "dynamix.vm.manager/novnc/app/images/icons/novnc-72x72.png",
+   "dynamix.vm.manager/novnc/app/images/icons/novnc-76x76.png",
+   "dynamix.vm.manager/novnc/app/images/icons/novnc-96x96.png",
+   "dynamix.vm.manager/novnc/app/images/icons/novnc-icon-sm.svg",
+   "dynamix.vm.manager/novnc/app/images/icons/novnc-icon.svg",
+   "dynamix.vm.manager/novnc/app/images/icons/novnc-ios-120.png",
+   "dynamix.vm.manager/novnc/app/images/icons/novnc-ios-152.png",
+   "dynamix.vm.manager/novnc/app/images/icons/novnc-ios-167.png",
+   "dynamix.vm.manager/novnc/app/images/icons/novnc-ios-180.png",
+   "dynamix.vm.manager/novnc/app/images/icons/novnc-ios-40.png",
+   "dynamix.vm.manager/novnc/app/images/icons/novnc-ios-58.png",
+   "dynamix.vm.manager/novnc/app/images/icons/novnc-ios-60.png",
+   "dynamix.vm.manager/novnc/app/images/icons/novnc-ios-80.png",
+   "dynamix.vm.manager/novnc/app/images/icons/novnc-ios-87.png",
+   "dynamix.vm.manager/novnc/app/images/icons/novnc-ios-icon.svg",
+   "dynamix.vm.manager/novnc/app/images/icons/novnc.ico",
+   "dynamix.vm.manager/novnc/app/images/info.svg",
+   "dynamix.vm.manager/novnc/app/images/keyboard.svg",
+   "dynamix.vm.manager/novnc/app/images/power.svg",
+   "dynamix.vm.manager/novnc/app/images/settings.svg",
+   "dynamix.vm.manager/novnc/app/images/tab.svg",
+   "dynamix.vm.manager/novnc/app/images/toggleextrakeys.svg",
+   "dynamix.vm.manager/novnc/app/images/warning.svg",
+   "dynamix.vm.manager/novnc/app/images/windows.svg",
+   "dynamix.vm.manager/novnc/app/locale/README",
+   "dynamix.vm.manager/novnc/app/locale/cs.json",
+   "dynamix.vm.manager/novnc/app/locale/de.json",
+   "dynamix.vm.manager/novnc/app/locale/el.json",
+   "dynamix.vm.manager/novnc/app/locale/es.json",
+   "dynamix.vm.manager/novnc/app/locale/fr.json",
+   "dynamix.vm.manager/novnc/app/locale/it.json",
+   "dynamix.vm.manager/novnc/app/locale/ja.json",
+   "dynamix.vm.manager/novnc/app/locale/ko.json",
+   "dynamix.vm.manager/novnc/app/locale/nl.json",
+   "dynamix.vm.manager/novnc/app/locale/pl.json",
+   "dynamix.vm.manager/novnc/app/locale/pt_BR.json",
+   "dynamix.vm.manager/novnc/app/locale/ru.json",
+   "dynamix.vm.manager/novnc/app/locale/sv.json",
+   "dynamix.vm.manager/novnc/app/locale/tr.json",
+   "dynamix.vm.manager/novnc/app/locale/zh_CN.json",
+   "dynamix.vm.manager/novnc/app/locale/zh_TW.json",
+   "dynamix.vm.manager/novnc/app/localization.js",
+   "dynamix.vm.manager/novnc/app/sounds/CREDITS",
+   "dynamix.vm.manager/novnc/app/sounds/bell.mp3",
+   "dynamix.vm.manager/novnc/app/sounds/bell.oga",
+   "dynamix.vm.manager/novnc/app/styles/Orbitron700.ttf",
+   "dynamix.vm.manager/novnc/app/styles/Orbitron700.woff",
+   "dynamix.vm.manager/novnc/app/styles/base.css",
+   "dynamix.vm.manager/novnc/app/styles/constants.css",
+   "dynamix.vm.manager/novnc/app/styles/input.css",
+   "dynamix.vm.manager/novnc/app/ui.js",
+   "dynamix.vm.manager/novnc/app/webutil.js",
+   "dynamix.vm.manager/novnc/core/base64.js",
+   "dynamix.vm.manager/novnc/core/crypto/aes.js",
+   "dynamix.vm.manager/novnc/core/crypto/bigint.js",
+   "dynamix.vm.manager/novnc/core/crypto/crypto.js",
+   "dynamix.vm.manager/novnc/core/crypto/des.js",
+   "dynamix.vm.manager/novnc/core/crypto/dh.js",
+   "dynamix.vm.manager/novnc/core/crypto/md5.js",
+   "dynamix.vm.manager/novnc/core/crypto/rsa.js",
+   "dynamix.vm.manager/novnc/core/decoders/copyrect.js",
+   "dynamix.vm.manager/novnc/core/decoders/h264.js",
+   "dynamix.vm.manager/novnc/core/decoders/hextile.js",
+   "dynamix.vm.manager/novnc/core/decoders/jpeg.js",
+   "dynamix.vm.manager/novnc/core/decoders/raw.js",
+   "dynamix.vm.manager/novnc/core/decoders/rre.js",
+   "dynamix.vm.manager/novnc/core/decoders/tight.js",
+   "dynamix.vm.manager/novnc/core/decoders/tightpng.js",
+   "dynamix.vm.manager/novnc/core/decoders/zlib.js",
+   "dynamix.vm.manager/novnc/core/decoders/zrle.js",
+   "dynamix.vm.manager/novnc/core/deflator.js",
+   "dynamix.vm.manager/novnc/core/des.js",
+   "dynamix.vm.manager/novnc/core/display.js",
+   "dynamix.vm.manager/novnc/core/encodings.js",
+   "dynamix.vm.manager/novnc/core/inflator.js",
+   "dynamix.vm.manager/novnc/core/input/domkeytable.js",
+   "dynamix.vm.manager/novnc/core/input/fixedkeys.js",
+   "dynamix.vm.manager/novnc/core/input/gesturehandler.js",
+   "dynamix.vm.manager/novnc/core/input/keyboard.js",
+   "dynamix.vm.manager/novnc/core/input/keysym.js",
+   "dynamix.vm.manager/novnc/core/input/keysymdef.js",
+   "dynamix.vm.manager/novnc/core/input/util.js",
+   "dynamix.vm.manager/novnc/core/input/vkeys.js",
+   "dynamix.vm.manager/novnc/core/input/xtscancodes.js",
+   "dynamix.vm.manager/novnc/core/ra2.js",
+   "dynamix.vm.manager/novnc/core/rfb.js",
+   "dynamix.vm.manager/novnc/core/util/browser.js",
+   "dynamix.vm.manager/novnc/core/util/cursor.js",
+   "dynamix.vm.manager/novnc/core/util/element.js",
+   "dynamix.vm.manager/novnc/core/util/events.js",
+   "dynamix.vm.manager/novnc/core/util/eventtarget.js",
+   "dynamix.vm.manager/novnc/core/util/int.js",
+   "dynamix.vm.manager/novnc/core/util/logging.js",
+   "dynamix.vm.manager/novnc/core/util/polyfill.js",
+   "dynamix.vm.manager/novnc/core/util/strings.js",
+   "dynamix.vm.manager/novnc/core/websock.js",
+   "dynamix.vm.manager/novnc/defaults.json",
+   "dynamix.vm.manager/novnc/mandatory.json",
+   "dynamix.vm.manager/novnc/package.json",
+   "dynamix.vm.manager/novnc/vendor/browser-es-module-loader/README.md",
+   "dynamix.vm.manager/novnc/vendor/browser-es-module-loader/dist/babel-worker.js",
+   "dynamix.vm.manager/novnc/vendor/browser-es-module-loader/dist/browser-es-module-loader.js",
+   "dynamix.vm.manager/novnc/vendor/browser-es-module-loader/dist/browser-es-module-loader.js.map",
+   "dynamix.vm.manager/novnc/vendor/browser-es-module-loader/genworker.js",
+   "dynamix.vm.manager/novnc/vendor/browser-es-module-loader/rollup.config.js",
+   "dynamix.vm.manager/novnc/vendor/pako/LICENSE",
+   "dynamix.vm.manager/novnc/vendor/pako/README.md",
+   "dynamix.vm.manager/novnc/vendor/pako/lib/utils/common.js",
+   "dynamix.vm.manager/novnc/vendor/pako/lib/zlib/adler32.js",
+   "dynamix.vm.manager/novnc/vendor/pako/lib/zlib/constants.js",
+   "dynamix.vm.manager/novnc/vendor/pako/lib/zlib/crc32.js",
+   "dynamix.vm.manager/novnc/vendor/pako/lib/zlib/deflate.js",
+   "dynamix.vm.manager/novnc/vendor/pako/lib/zlib/gzheader.js",
+   "dynamix.vm.manager/novnc/vendor/pako/lib/zlib/inffast.js",
+   "dynamix.vm.manager/novnc/vendor/pako/lib/zlib/inflate.js",
+   "dynamix.vm.manager/novnc/vendor/pako/lib/zlib/inftrees.js",
+   "dynamix.vm.manager/novnc/vendor/pako/lib/zlib/messages.js",
+   "dynamix.vm.manager/novnc/vendor/pako/lib/zlib/trees.js",
+   "dynamix.vm.manager/novnc/vendor/pako/lib/zlib/zstream.js",
+   "dynamix.vm.manager/novnc/vendor/promise.js",
+   "dynamix.vm.manager/novnc/vnc.html",
+   "dynamix.vm.manager/novnc/vnc_lite.html",
+   "dynamix.vm.manager/scripts/VMAjaxCall.php",
+   "dynamix.vm.manager/scripts/VMClone.php",
+   "dynamix.vm.manager/scripts/codemirror/addon/display/placeholder.js",
+   "dynamix.vm.manager/scripts/codemirror/addon/fold/foldcode.js",
+   "dynamix.vm.manager/scripts/codemirror/addon/hint/libvirt-schema.js",
+   "dynamix.vm.manager/scripts/codemirror/addon/hint/show-hint.css",
+   "dynamix.vm.manager/scripts/codemirror/addon/hint/show-hint.js",
+   "dynamix.vm.manager/scripts/codemirror/addon/hint/xml-hint.js",
+   "dynamix.vm.manager/scripts/codemirror/lib/codemirror.css",
+   "dynamix.vm.manager/scripts/codemirror/lib/codemirror.js",
+   "dynamix.vm.manager/scripts/codemirror/mode/xml/xml.js",
+   "dynamix.vm.manager/scripts/libvirt_init",
+   "dynamix.vm.manager/scripts/libvirt_rm",
+   "dynamix.vm.manager/scripts/libvirtconfig",
+   "dynamix.vm.manager/scripts/pcicheck.php",
+   "dynamix.vm.manager/scripts/qemu.php",
+   "dynamix.vm.manager/scripts/virtiofsd.php",
+   "dynamix.vm.manager/sheets/VMMachines.css",
+   "dynamix.vm.manager/sheets/VMSettings.css",
+   "dynamix.vm.manager/sheets/VMTemplates.css",
+   "dynamix.vm.manager/spice.html",
+   "dynamix.vm.manager/spice/.gitignore",
+   "dynamix.vm.manager/spice/COPYING",
+   "dynamix.vm.manager/spice/COPYING.LESSER",
+   "dynamix.vm.manager/spice/Makefile",
+   "dynamix.vm.manager/spice/README",
+   "dynamix.vm.manager/spice/TODO",
+   "dynamix.vm.manager/spice/apache.conf.sample",
+   "dynamix.vm.manager/spice/package.json.in",
+   "dynamix.vm.manager/spice/spice-html5.spec.in",
+   "dynamix.vm.manager/spice/spice.css",
+   "dynamix.vm.manager/spice/spice.html",
+   "dynamix.vm.manager/spice/spice_auto.html",
+   "dynamix.vm.manager/spice/src/atKeynames.js",
+   "dynamix.vm.manager/spice/src/bitmap.js",
+   "dynamix.vm.manager/spice/src/cursor.js",
+   "dynamix.vm.manager/spice/src/display.js",
+   "dynamix.vm.manager/spice/src/enums.js",
+   "dynamix.vm.manager/spice/src/filexfer.js",
+   "dynamix.vm.manager/spice/src/inputs.js",
+   "dynamix.vm.manager/spice/src/lz.js",
+   "dynamix.vm.manager/spice/src/main.js",
+   "dynamix.vm.manager/spice/src/playback.js",
+   "dynamix.vm.manager/spice/src/png.js",
+   "dynamix.vm.manager/spice/src/port.js",
+   "dynamix.vm.manager/spice/src/quic.js",
+   "dynamix.vm.manager/spice/src/resize.js",
+   "dynamix.vm.manager/spice/src/simulatecursor.js",
+   "dynamix.vm.manager/spice/src/spicearraybuffer.js",
+   "dynamix.vm.manager/spice/src/spiceconn.js",
+   "dynamix.vm.manager/spice/src/spicedataview.js",
+   "dynamix.vm.manager/spice/src/spicemsg.js",
+   "dynamix.vm.manager/spice/src/spicetype.js",
+   "dynamix.vm.manager/spice/src/thirdparty/browser-es-module-loader/.npmignore",
+   "dynamix.vm.manager/spice/src/thirdparty/browser-es-module-loader/README.md",
+   "dynamix.vm.manager/spice/src/thirdparty/browser-es-module-loader/dist/babel-worker.js",
+   "dynamix.vm.manager/spice/src/thirdparty/browser-es-module-loader/dist/browser-es-module-loader.js",
+   "dynamix.vm.manager/spice/src/thirdparty/browser-es-module-loader/dist/browser-es-module-loader.js.map",
+   "dynamix.vm.manager/spice/src/thirdparty/browser-es-module-loader/rollup.config.js",
+   "dynamix.vm.manager/spice/src/thirdparty/browser-es-module-loader/src/babel-worker.js",
+   "dynamix.vm.manager/spice/src/thirdparty/browser-es-module-loader/src/browser-es-module-loader.js",
+   "dynamix.vm.manager/spice/src/thirdparty/jsbn.js",
+   "dynamix.vm.manager/spice/src/thirdparty/prng4.js",
+   "dynamix.vm.manager/spice/src/thirdparty/rng.js",
+   "dynamix.vm.manager/spice/src/thirdparty/rsa.js",
+   "dynamix.vm.manager/spice/src/thirdparty/sha1.js",
+   "dynamix.vm.manager/spice/src/ticket.js",
+   "dynamix.vm.manager/spice/src/utils.js",
+   "dynamix.vm.manager/spice/src/webm.js",
+   "dynamix.vm.manager/spice/src/wire.js",
+   "dynamix.vm.manager/styles/dynamix.vm.manager.css",
+   "dynamix.vm.manager/styles/edit.css",
+   "dynamix.vm.manager/templates/Custom.form.php",
+   "dynamix.vm.manager/templates/XML_Expert.form.php",
+   "dynamix.vm.manager/templates/images/arch.png",
+   "dynamix.vm.manager/templates/images/centos.png",
+   "dynamix.vm.manager/templates/images/chromeos.png",
+   "dynamix.vm.manager/templates/images/coreos.png",
+   "dynamix.vm.manager/templates/images/debian.png",
+   "dynamix.vm.manager/templates/images/default.png",
+   "dynamix.vm.manager/templates/images/fedora.png",
+   "dynamix.vm.manager/templates/images/freebsd.png",
+   "dynamix.vm.manager/templates/images/libreelec.png",
+   "dynamix.vm.manager/templates/images/linux.png",
+   "dynamix.vm.manager/templates/images/openelec.png",
+   "dynamix.vm.manager/templates/images/opensuse.png",
+   "dynamix.vm.manager/templates/images/redhat.png",
+   "dynamix.vm.manager/templates/images/scientific.png",
+   "dynamix.vm.manager/templates/images/slackware.png",
+   "dynamix.vm.manager/templates/images/steamos.png",
+   "dynamix.vm.manager/templates/images/ubuntu.png",
+   "dynamix.vm.manager/templates/images/unraid.png",
+   "dynamix.vm.manager/templates/images/vyos.png",
+   "dynamix.vm.manager/templates/images/windows.png",
+   "dynamix.vm.manager/templates/images/windows11.png",
+   "dynamix.vm.manager/templates/images/windows7.png",
+   "dynamix.vm.manager/templates/images/windowsvista.png",
+   "dynamix.vm.manager/templates/images/windowsxp.png",
+   "dynamix.vm.manager/vnc.html",
+   "dynamix/About.page",
+   "dynamix/Apps.page",
+   "dynamix/ArrayDevices.page",
+   "dynamix/ArrayOperation.page",
+   "dynamix/Boot.page",
+   "dynamix/BootDevice.page",
+   "dynamix/BootInfo.page",
+   "dynamix/BootMode.page",
+   "dynamix/BootParameters.page",
+   "dynamix/Browse.page",
+   "dynamix/BrowseButton.page",
+   "dynamix/CPUisol.page",
+   "dynamix/CPUpin.page",
+   "dynamix/CPUset.page",
+   "dynamix/CPUvms.page",
+   "dynamix/CacheDevices.page",
+   "dynamix/Confirmations.page",
+   "dynamix/Console.page",
+   "dynamix/Credits.page",
+   "dynamix/DashStats.page",
+   "dynamix/Dashboard.page",
+   "dynamix/DashboardCustomTileExample.page-",
+   "dynamix/DateTime.page",
+   "dynamix/Device.page",
+   "dynamix/DeviceAttributes.page",
+   "dynamix/DeviceCapabilities.page",
+   "dynamix/DeviceIdentify.page",
+   "dynamix/DeviceInfo.page",
+   "dynamix/Diagnostics.page",
+   "dynamix/Disk.page",
+   "dynamix/DiskList.page",
+   "dynamix/DiskSettings.page",
+   "dynamix/DisplaySettings.page",
+   "dynamix/Eth0.page",
+   "dynamix/EthX.page",
+   "dynamix/FTP.page",
+   "dynamix/Favorites.page",
+   "dynamix/FeedbackButton.page",
+   "dynamix/HardwareProfile.page",
+   "dynamix/HelpButton.page",
+   "dynamix/Identification.page",
+   "dynamix/InfoButton.page",
+   "dynamix/InstallKey.page",
+   "dynamix/InternalBootWizard.page",
+   "dynamix/LICENSE",
+   "dynamix/Language.page",
+   "dynamix/LanguageButton.page",
+   "dynamix/LogButton.page",
+   "dynamix/LogViewer.page",
+   "dynamix/LogoutButton.page",
+   "dynamix/Main.page",
+   "dynamix/ManagementAccess.page",
+   "dynamix/MoverSettings.page",
+   "dynamix/MyFavorites.page",
+   "dynamix/NFS.page",
+   "dynamix/NetworkExtra.page",
+   "dynamix/NetworkRules.page",
+   "dynamix/NetworkServices.page",
+   "dynamix/NetworkSettings.page",
+   "dynamix/New.page",
+   "dynamix/NewConfig.page",
+   "dynamix/NewPerms.page",
+   "dynamix/NotificationAgents.page",
+   "dynamix/Notifications.page",
+   "dynamix/OnboardingWizard.page",
+   "dynamix/OpenDevices.page",
+   "dynamix/OtherSettings.page",
+   "dynamix/OutgoingProxy.page",
+   "dynamix/PHPsettings.page",
+   "dynamix/PageMap.page",
+   "dynamix/ParityCheck.page",
+   "dynamix/PowerMode.page",
+   "dynamix/PowerModeButton.page",
+   "dynamix/PowerModeCpu.page",
+   "dynamix/Processes.page",
+   "dynamix/README.md",
+   "dynamix/RoutingTable.page",
+   "dynamix/SMB.page",
+   "dynamix/SMBActiveDirectory.page",
+   "dynamix/SMBExtras.page",
+   "dynamix/SMBWorkGroup.page",
+   "dynamix/SMBsettings.page",
+   "dynamix/Scheduler.page",
+   "dynamix/SecurityNFS.page",
+   "dynamix/SecuritySMB.page",
+   "dynamix/Selftest.page",
+   "dynamix/Settings.page",
+   "dynamix/Share.page",
+   "dynamix/ShareEdit.page",
+   "dynamix/ShareList.page",
+   "dynamix/ShareSettings.page",
+   "dynamix/Shares.page",
+   "dynamix/SmtpSettings.page",
+   "dynamix/SysDevs.page",
+   "dynamix/SysDrivers.page",
+   "dynamix/Syslog.page",
+   "dynamix/SyslogSettings.page",
+   "dynamix/Tailscale.page",
+   "dynamix/Terminal.page",
+   "dynamix/TerminalButton.page",
+   "dynamix/Tools.page",
+   "dynamix/TrimSettings.page",
+   "dynamix/UNRAID-OS.page",
+   "dynamix/UserAdd.page",
+   "dynamix/UserEdit.page",
+   "dynamix/UserList.page",
+   "dynamix/UserPreferences.page",
+   "dynamix/Users.page",
+   "dynamix/Utilities.page",
+   "dynamix/VPNmanager.page",
+   "dynamix/Vars.page",
+   "dynamix/WG0.page",
+   "dynamix/WGX.page",
+   "dynamix/WebGui.page",
+   "dynamix/Wireless.page",
+   "dynamix/Wizards.page",
+   "dynamix/agents/Bark.xml",
+   "dynamix/agents/Boxcar.xml",
+   "dynamix/agents/Discord.xml",
+   "dynamix/agents/Gotify.xml",
+   "dynamix/agents/Join.xml",
+   "dynamix/agents/Prowl.xml",
+   "dynamix/agents/PushBits.xml",
+   "dynamix/agents/Pushbullet.xml",
+   "dynamix/agents/Pushover.xml",
+   "dynamix/agents/Pushplus.xml",
+   "dynamix/agents/ServerChan.xml",
+   "dynamix/agents/Slack.xml",
+   "dynamix/agents/Telegram.xml",
+   "dynamix/agents/ntfy.sh.xml",
+   "dynamix/agents/tests/discord_newline_test.sh",
+   "dynamix/api/api.txt",
+   "dynamix/default.cfg",
+   "dynamix/event/disks_mounted/local_syslog_start",
+   "dynamix/event/docker_started/update_services",
+   "dynamix/event/startup/SysDriversBuild",
+   "dynamix/event/unmounting_disks/local_syslog_stop",
+   "dynamix/icons/alerts.png",
+   "dynamix/icons/bark.png",
+   "dynamix/icons/boxcar.png",
+   "dynamix/icons/default.png",
+   "dynamix/icons/discord.png",
+   "dynamix/icons/folderup.png",
+   "dynamix/icons/gotify.png",
+   "dynamix/icons/join.png",
+   "dynamix/icons/log.png",
+   "dynamix/icons/messages.png",
+   "dynamix/icons/notifymyandroid.png",
+   "dynamix/icons/ntfy.sh.png",
+   "dynamix/icons/prowl.png",
+   "dynamix/icons/pushbits.png",
+   "dynamix/icons/pushbullet.png",
+   "dynamix/icons/pushover.png",
+   "dynamix/icons/pushplus.png",
+   "dynamix/icons/serverchan.png",
+   "dynamix/icons/slack.png",
+   "dynamix/icons/smart.png",
+   "dynamix/icons/telegram.png",
+   "dynamix/icons/warnings.png",
+   "dynamix/images/UN-logotype-gradient.svg",
+   "dynamix/images/animated-logo.svg",
+   "dynamix/images/banner.png",
+   "dynamix/images/case-model.png",
+   "dynamix/images/cdrom.png",
+   "dynamix/images/close.png",
+   "dynamix/images/default.png",
+   "dynamix/images/directory.png",
+   "dynamix/images/disk-image.png",
+   "dynamix/images/disk.png",
+   "dynamix/images/explore.png",
+   "dynamix/images/feedback_bugreport.png",
+   "dynamix/images/feedback_comment.png",
+   "dynamix/images/feedback_error.png",
+   "dynamix/images/feedback_featurerequest.png",
+   "dynamix/images/feedback_troubleshoot.png",
+   "dynamix/images/file-types.png",
+   "dynamix/images/file.png",
+   "dynamix/images/folder_open.png",
+   "dynamix/images/green-on.png",
+   "dynamix/images/linc_station_n1_black.png",
+   "dynamix/images/linc_station_n1_white.png",
+   "dynamix/images/loading.gif",
+   "dynamix/images/notice.png",
+   "dynamix/images/noview.png",
+   "dynamix/images/plg.png",
+   "dynamix/images/red-on.png",
+   "dynamix/images/sort-asc.png",
+   "dynamix/images/sort-both.png",
+   "dynamix/images/sort-desc.png",
+   "dynamix/images/spinner.gif",
+   "dynamix/images/tailscale.png",
+   "dynamix/images/ui-bg_flat_0_aaaaaa_40x100.png",
+   "dynamix/images/ui-bg_flat_75_ffffff_40x100.png",
+   "dynamix/images/ui-bg_glass_55_fbf9ee_1x400.png",
+   "dynamix/images/ui-bg_glass_65_ffffff_1x400.png",
+   "dynamix/images/ui-bg_glass_75_dadada_1x400.png",
+   "dynamix/images/ui-bg_glass_75_e6e6e6_1x400.png",
+   "dynamix/images/ui-bg_glass_95_fef1ec_1x400.png",
+   "dynamix/images/ui-bg_highlight-soft_75_cccccc_1x100.png",
+   "dynamix/images/ui-icons_222222_256x240.png",
+   "dynamix/images/ui-icons_2e83ff_256x240.png",
+   "dynamix/images/ui-icons_454545_256x240.png",
+   "dynamix/images/ui-icons_888888_256x240.png",
+   "dynamix/images/ui-icons_cd0a0a_256x240.png",
+   "dynamix/images/user.png",
+   "dynamix/images/wireguard-help.png",
+   "dynamix/images/yellow-on.png",
+   "dynamix/include/.login.php",
+   "dynamix/include/.set-password.php",
+   "dynamix/include/Acknowledge.php",
+   "dynamix/include/Boot.php",
+   "dynamix/include/Browse.php",
+   "dynamix/include/CPUset.php",
+   "dynamix/include/CheckPort.php",
+   "dynamix/include/ColorCoding.php",
+   "dynamix/include/Control.php",
+   "dynamix/include/Custom.php",
+   "dynamix/include/CustomMerge.php",
+   "dynamix/include/DashboardApps.php",
+   "dynamix/include/DefaultPageLayout.php",
+   "dynamix/include/DefaultPageLayout/BodyInlineJS.php",
+   "dynamix/include/DefaultPageLayout/Favicon.php",
+   "dynamix/include/DefaultPageLayout/Footer.php",
+   "dynamix/include/DefaultPageLayout/HeadInlineJS.php",
+   "dynamix/include/DefaultPageLayout/Header.php",
+   "dynamix/include/DefaultPageLayout/MainContent.php",
+   "dynamix/include/DefaultPageLayout/MainContentTabbed.php",
+   "dynamix/include/DefaultPageLayout/MainContentTabless.php",
+   "dynamix/include/DefaultPageLayout/MiscElementsBottom.php",
+   "dynamix/include/DefaultPageLayout/MiscElementsTop.php",
+   "dynamix/include/DefaultPageLayout/Navigation/Main.php",
+   "dynamix/include/DefaultPageLayout/ToastSetup.php",
+   "dynamix/include/DefaultPageLayout/evalContent.php",
+   "dynamix/include/DeleteLogFile.php",
+   "dynamix/include/DiagnosticsAnonymizer.php",
+   "dynamix/include/DiskList.php",
+   "dynamix/include/DiskLog.php",
+   "dynamix/include/Dispatcher.php",
+   "dynamix/include/Download.php",
+   "dynamix/include/Encryption.php",
+   "dynamix/include/Feedback.php",
+   "dynamix/include/FileSystemStatus.php",
+   "dynamix/include/FileTree.php",
+   "dynamix/include/FileUpload.php",
+   "dynamix/include/FlashBackup.php",
+   "dynamix/include/HardwareCollect.php",
+   "dynamix/include/Helpers.php",
+   "dynamix/include/InitCharts.php",
+   "dynamix/include/InputSecurity.php",
+   "dynamix/include/InstallKey.php",
+   "dynamix/include/JSCache.php",
+   "dynamix/include/KeyUpload.php",
+   "dynamix/include/LanguageReset.php",
+   "dynamix/include/Markdown.php",
+   "dynamix/include/MarkdownExtra.inc.php",
+   "dynamix/include/MarkdownExtra.php",
+   "dynamix/include/MarkdownInterface.php",
+   "dynamix/include/MyFavorites.php",
+   "dynamix/include/NetworkInfo.php",
+   "dynamix/include/Notify.php",
+   "dynamix/include/OpenTerminal.php",
+   "dynamix/include/OutgoingProxy.php",
+   "dynamix/include/OutgoingProxyLib.php",
+   "dynamix/include/PCIUpdate.php",
+   "dynamix/include/PHPsettings.php",
+   "dynamix/include/PageBuilder.php",
+   "dynamix/include/ParityControl.php",
+   "dynamix/include/PopularDestinations.php",
+   "dynamix/include/PortToggle.php",
+   "dynamix/include/Preselect.php",
+   "dynamix/include/ProcessStatus.php",
+   "dynamix/include/ProtocolData.php",
+   "dynamix/include/ProvisionCert.php",
+   "dynamix/include/Report.php",
+   "dynamix/include/ResetTZ.php",
+   "dynamix/include/RoutingTable.php",
+   "dynamix/include/SMTPtest.php",
+   "dynamix/include/Secure.php",
+   "dynamix/include/SelectCase.php",
+   "dynamix/include/ShareData.php",
+   "dynamix/include/ShareList.php",
+   "dynamix/include/SmartInfo.php",
+   "dynamix/include/SriovHelpers.php",
+   "dynamix/include/StartCommand.php",
+   "dynamix/include/StartStopPTP.php",
+   "dynamix/include/SysDevs.php",
+   "dynamix/include/SysDrivers.php",
+   "dynamix/include/SysDriversHelpers.php",
+   "dynamix/include/SysDriversInit.php",
+   "dynamix/include/Syslog.php",
+   "dynamix/include/TaskCapture.php",
+   "dynamix/include/TaskCommand.php",
+   "dynamix/include/TaskQueue.php",
+   "dynamix/include/Templates.php",
+   "dynamix/include/ThemeHelper.php",
+   "dynamix/include/ToggleState.php",
+   "dynamix/include/Translations.php",
+   "dynamix/include/UpdateOne.php",
+   "dynamix/include/UpdateTwo.php",
+   "dynamix/include/Wireless.php",
+   "dynamix/include/Wrappers.php",
+   "dynamix/include/apply.sriov-cfg.php",
+   "dynamix/include/boot_params_handler.php",
+   "dynamix/include/cpulist.php",
+   "dynamix/include/gitstatus.php",
+   "dynamix/include/languages.key",
+   "dynamix/include/local_prepend.php",
+   "dynamix/include/mkbootpool.php",
+   "dynamix/include/publish.php",
+   "dynamix/include/regions.key",
+   "dynamix/include/task_complete",
+   "dynamix/include/timezones.key",
+   "dynamix/include/tld.key",
+   "dynamix/include/update.btrfs.php",
+   "dynamix/include/update.encryption.php",
+   "dynamix/include/update.ethernet.php",
+   "dynamix/include/update.file.php",
+   "dynamix/include/update.parity.php",
+   "dynamix/include/update.rules.php",
+   "dynamix/include/update.smart.php",
+   "dynamix/include/update.sriov-cfg.php",
+   "dynamix/include/update.ssmtp.php",
+   "dynamix/include/update.trim.php",
+   "dynamix/include/update.vfio-pci-cfg.php",
+   "dynamix/include/update.wireguard.php",
+   "dynamix/include/update.wireless.php",
+   "dynamix/include/update.zfs.php",
+   "dynamix/include/update.zfs_arc_max.php",
+   "dynamix/include/zfs_upgrade.php",
+   "dynamix/javascript/EZView.js",
+   "dynamix/javascript/ace/ace.js",
+   "dynamix/javascript/ace/ext-beautify.js",
+   "dynamix/javascript/ace/ext-code_lens.js",
+   "dynamix/javascript/ace/ext-elastic_tabstops_lite.js",
+   "dynamix/javascript/ace/ext-emmet.js",
+   "dynamix/javascript/ace/ext-error_marker.js",
+   "dynamix/javascript/ace/ext-hardwrap.js",
+   "dynamix/javascript/ace/ext-keybinding_menu.js",
+   "dynamix/javascript/ace/ext-language_tools.js",
+   "dynamix/javascript/ace/ext-linking.js",
+   "dynamix/javascript/ace/ext-modelist.js",
+   "dynamix/javascript/ace/ext-options.js",
+   "dynamix/javascript/ace/ext-prompt.js",
+   "dynamix/javascript/ace/ext-rtl.js",
+   "dynamix/javascript/ace/ext-searchbox.js",
+   "dynamix/javascript/ace/ext-settings_menu.js",
+   "dynamix/javascript/ace/ext-spellcheck.js",
+   "dynamix/javascript/ace/ext-split.js",
+   "dynamix/javascript/ace/ext-static_highlight.js",
+   "dynamix/javascript/ace/ext-statusbar.js",
+   "dynamix/javascript/ace/ext-textarea.js",
+   "dynamix/javascript/ace/ext-themelist.js",
+   "dynamix/javascript/ace/ext-whitespace.js",
+   "dynamix/javascript/ace/keybinding-emacs.js",
+   "dynamix/javascript/ace/keybinding-sublime.js",
+   "dynamix/javascript/ace/keybinding-vim.js",
+   "dynamix/javascript/ace/keybinding-vscode.js",
+   "dynamix/javascript/ace/mode-abap.js",
+   "dynamix/javascript/ace/mode-abc.js",
+   "dynamix/javascript/ace/mode-actionscript.js",
+   "dynamix/javascript/ace/mode-ada.js",
+   "dynamix/javascript/ace/mode-alda.js",
+   "dynamix/javascript/ace/mode-apache_conf.js",
+   "dynamix/javascript/ace/mode-apex.js",
+   "dynamix/javascript/ace/mode-applescript.js",
+   "dynamix/javascript/ace/mode-aql.js",
+   "dynamix/javascript/ace/mode-asciidoc.js",
+   "dynamix/javascript/ace/mode-asl.js",
+   "dynamix/javascript/ace/mode-assembly_x86.js",
+   "dynamix/javascript/ace/mode-autohotkey.js",
+   "dynamix/javascript/ace/mode-batchfile.js",
+   "dynamix/javascript/ace/mode-bibtex.js",
+   "dynamix/javascript/ace/mode-c9search.js",
+   "dynamix/javascript/ace/mode-c_cpp.js",
+   "dynamix/javascript/ace/mode-cirru.js",
+   "dynamix/javascript/ace/mode-clojure.js",
+   "dynamix/javascript/ace/mode-cobol.js",
+   "dynamix/javascript/ace/mode-coffee.js",
+   "dynamix/javascript/ace/mode-coldfusion.js",
+   "dynamix/javascript/ace/mode-crystal.js",
+   "dynamix/javascript/ace/mode-csharp.js",
+   "dynamix/javascript/ace/mode-csound_document.js",
+   "dynamix/javascript/ace/mode-csound_orchestra.js",
+   "dynamix/javascript/ace/mode-csound_score.js",
+   "dynamix/javascript/ace/mode-csp.js",
+   "dynamix/javascript/ace/mode-css.js",
+   "dynamix/javascript/ace/mode-curly.js",
+   "dynamix/javascript/ace/mode-d.js",
+   "dynamix/javascript/ace/mode-dart.js",
+   "dynamix/javascript/ace/mode-diff.js",
+   "dynamix/javascript/ace/mode-django.js",
+   "dynamix/javascript/ace/mode-dockerfile.js",
+   "dynamix/javascript/ace/mode-dot.js",
+   "dynamix/javascript/ace/mode-drools.js",
+   "dynamix/javascript/ace/mode-edifact.js",
+   "dynamix/javascript/ace/mode-eiffel.js",
+   "dynamix/javascript/ace/mode-ejs.js",
+   "dynamix/javascript/ace/mode-elixir.js",
+   "dynamix/javascript/ace/mode-elm.js",
+   "dynamix/javascript/ace/mode-erlang.js",
+   "dynamix/javascript/ace/mode-forth.js",
+   "dynamix/javascript/ace/mode-fortran.js",
+   "dynamix/javascript/ace/mode-fsharp.js",
+   "dynamix/javascript/ace/mode-fsl.js",
+   "dynamix/javascript/ace/mode-ftl.js",
+   "dynamix/javascript/ace/mode-gcode.js",
+   "dynamix/javascript/ace/mode-gherkin.js",
+   "dynamix/javascript/ace/mode-gitignore.js",
+   "dynamix/javascript/ace/mode-glsl.js",
+   "dynamix/javascript/ace/mode-gobstones.js",
+   "dynamix/javascript/ace/mode-golang.js",
+   "dynamix/javascript/ace/mode-graphqlschema.js",
+   "dynamix/javascript/ace/mode-groovy.js",
+   "dynamix/javascript/ace/mode-haml.js",
+   "dynamix/javascript/ace/mode-handlebars.js",
+   "dynamix/javascript/ace/mode-haskell.js",
+   "dynamix/javascript/ace/mode-haskell_cabal.js",
+   "dynamix/javascript/ace/mode-haxe.js",
+   "dynamix/javascript/ace/mode-hjson.js",
+   "dynamix/javascript/ace/mode-html.js",
+   "dynamix/javascript/ace/mode-html_elixir.js",
+   "dynamix/javascript/ace/mode-html_ruby.js",
+   "dynamix/javascript/ace/mode-ini.js",
+   "dynamix/javascript/ace/mode-io.js",
+   "dynamix/javascript/ace/mode-ion.js",
+   "dynamix/javascript/ace/mode-jack.js",
+   "dynamix/javascript/ace/mode-jade.js",
+   "dynamix/javascript/ace/mode-java.js",
+   "dynamix/javascript/ace/mode-javascript.js",
+   "dynamix/javascript/ace/mode-jexl.js",
+   "dynamix/javascript/ace/mode-json.js",
+   "dynamix/javascript/ace/mode-json5.js",
+   "dynamix/javascript/ace/mode-jsoniq.js",
+   "dynamix/javascript/ace/mode-jsp.js",
+   "dynamix/javascript/ace/mode-jssm.js",
+   "dynamix/javascript/ace/mode-jsx.js",
+   "dynamix/javascript/ace/mode-julia.js",
+   "dynamix/javascript/ace/mode-kotlin.js",
+   "dynamix/javascript/ace/mode-latex.js",
+   "dynamix/javascript/ace/mode-latte.js",
+   "dynamix/javascript/ace/mode-less.js",
+   "dynamix/javascript/ace/mode-liquid.js",
+   "dynamix/javascript/ace/mode-lisp.js",
+   "dynamix/javascript/ace/mode-livescript.js",
+   "dynamix/javascript/ace/mode-logiql.js",
+   "dynamix/javascript/ace/mode-logtalk.js",
+   "dynamix/javascript/ace/mode-lsl.js",
+   "dynamix/javascript/ace/mode-lua.js",
+   "dynamix/javascript/ace/mode-luapage.js",
+   "dynamix/javascript/ace/mode-lucene.js",
+   "dynamix/javascript/ace/mode-makefile.js",
+   "dynamix/javascript/ace/mode-markdown.js",
+   "dynamix/javascript/ace/mode-mask.js",
+   "dynamix/javascript/ace/mode-matlab.js",
+   "dynamix/javascript/ace/mode-maze.js",
+   "dynamix/javascript/ace/mode-mediawiki.js",
+   "dynamix/javascript/ace/mode-mel.js",
+   "dynamix/javascript/ace/mode-mips.js",
+   "dynamix/javascript/ace/mode-mixal.js",
+   "dynamix/javascript/ace/mode-mushcode.js",
+   "dynamix/javascript/ace/mode-mysql.js",
+   "dynamix/javascript/ace/mode-nginx.js",
+   "dynamix/javascript/ace/mode-nim.js",
+   "dynamix/javascript/ace/mode-nix.js",
+   "dynamix/javascript/ace/mode-nsis.js",
+   "dynamix/javascript/ace/mode-nunjucks.js",
+   "dynamix/javascript/ace/mode-objectivec.js",
+   "dynamix/javascript/ace/mode-ocaml.js",
+   "dynamix/javascript/ace/mode-partiql.js",
+   "dynamix/javascript/ace/mode-pascal.js",
+   "dynamix/javascript/ace/mode-perl.js",
+   "dynamix/javascript/ace/mode-pgsql.js",
+   "dynamix/javascript/ace/mode-php.js",
+   "dynamix/javascript/ace/mode-php_laravel_blade.js",
+   "dynamix/javascript/ace/mode-pig.js",
+   "dynamix/javascript/ace/mode-plain_text.js",
+   "dynamix/javascript/ace/mode-plsql.js",
+   "dynamix/javascript/ace/mode-powershell.js",
+   "dynamix/javascript/ace/mode-praat.js",
+   "dynamix/javascript/ace/mode-prisma.js",
+   "dynamix/javascript/ace/mode-prolog.js",
+   "dynamix/javascript/ace/mode-properties.js",
+   "dynamix/javascript/ace/mode-protobuf.js",
+   "dynamix/javascript/ace/mode-puppet.js",
+   "dynamix/javascript/ace/mode-python.js",
+   "dynamix/javascript/ace/mode-qml.js",
+   "dynamix/javascript/ace/mode-r.js",
+   "dynamix/javascript/ace/mode-raku.js",
+   "dynamix/javascript/ace/mode-razor.js",
+   "dynamix/javascript/ace/mode-rdoc.js",
+   "dynamix/javascript/ace/mode-red.js",
+   "dynamix/javascript/ace/mode-redshift.js",
+   "dynamix/javascript/ace/mode-rhtml.js",
+   "dynamix/javascript/ace/mode-robot.js",
+   "dynamix/javascript/ace/mode-rst.js",
+   "dynamix/javascript/ace/mode-ruby.js",
+   "dynamix/javascript/ace/mode-rust.js",
+   "dynamix/javascript/ace/mode-sac.js",
+   "dynamix/javascript/ace/mode-sass.js",
+   "dynamix/javascript/ace/mode-scad.js",
+   "dynamix/javascript/ace/mode-scala.js",
+   "dynamix/javascript/ace/mode-scheme.js",
+   "dynamix/javascript/ace/mode-scrypt.js",
+   "dynamix/javascript/ace/mode-scss.js",
+   "dynamix/javascript/ace/mode-sh.js",
+   "dynamix/javascript/ace/mode-sjs.js",
+   "dynamix/javascript/ace/mode-slim.js",
+   "dynamix/javascript/ace/mode-smarty.js",
+   "dynamix/javascript/ace/mode-smithy.js",
+   "dynamix/javascript/ace/mode-snippets.js",
+   "dynamix/javascript/ace/mode-soy_template.js",
+   "dynamix/javascript/ace/mode-space.js",
+   "dynamix/javascript/ace/mode-sparql.js",
+   "dynamix/javascript/ace/mode-sql.js",
+   "dynamix/javascript/ace/mode-sqlserver.js",
+   "dynamix/javascript/ace/mode-stylus.js",
+   "dynamix/javascript/ace/mode-svg.js",
+   "dynamix/javascript/ace/mode-swift.js",
+   "dynamix/javascript/ace/mode-tcl.js",
+   "dynamix/javascript/ace/mode-terraform.js",
+   "dynamix/javascript/ace/mode-tex.js",
+   "dynamix/javascript/ace/mode-text.js",
+   "dynamix/javascript/ace/mode-textile.js",
+   "dynamix/javascript/ace/mode-toml.js",
+   "dynamix/javascript/ace/mode-tsx.js",
+   "dynamix/javascript/ace/mode-turtle.js",
+   "dynamix/javascript/ace/mode-twig.js",
+   "dynamix/javascript/ace/mode-typescript.js",
+   "dynamix/javascript/ace/mode-vala.js",
+   "dynamix/javascript/ace/mode-vbscript.js",
+   "dynamix/javascript/ace/mode-velocity.js",
+   "dynamix/javascript/ace/mode-verilog.js",
+   "dynamix/javascript/ace/mode-vhdl.js",
+   "dynamix/javascript/ace/mode-visualforce.js",
+   "dynamix/javascript/ace/mode-wollok.js",
+   "dynamix/javascript/ace/mode-xml.js",
+   "dynamix/javascript/ace/mode-xquery.js",
+   "dynamix/javascript/ace/mode-yaml.js",
+   "dynamix/javascript/ace/mode-zeek.js",
+   "dynamix/javascript/ace/theme-ambiance.js",
+   "dynamix/javascript/ace/theme-chaos.js",
+   "dynamix/javascript/ace/theme-chrome.js",
+   "dynamix/javascript/ace/theme-cloud9_day.js",
+   "dynamix/javascript/ace/theme-cloud9_night.js",
+   "dynamix/javascript/ace/theme-cloud9_night_low_color.js",
+   "dynamix/javascript/ace/theme-clouds.js",
+   "dynamix/javascript/ace/theme-clouds_midnight.js",
+   "dynamix/javascript/ace/theme-cobalt.js",
+   "dynamix/javascript/ace/theme-crimson_editor.js",
+   "dynamix/javascript/ace/theme-dawn.js",
+   "dynamix/javascript/ace/theme-dracula.js",
+   "dynamix/javascript/ace/theme-dreamweaver.js",
+   "dynamix/javascript/ace/theme-eclipse.js",
+   "dynamix/javascript/ace/theme-github.js",
+   "dynamix/javascript/ace/theme-gob.js",
+   "dynamix/javascript/ace/theme-gruvbox.js",
+   "dynamix/javascript/ace/theme-gruvbox_dark_hard.js",
+   "dynamix/javascript/ace/theme-gruvbox_light_hard.js",
+   "dynamix/javascript/ace/theme-idle_fingers.js",
+   "dynamix/javascript/ace/theme-iplastic.js",
+   "dynamix/javascript/ace/theme-katzenmilch.js",
+   "dynamix/javascript/ace/theme-kr_theme.js",
+   "dynamix/javascript/ace/theme-kuroir.js",
+   "dynamix/javascript/ace/theme-merbivore.js",
+   "dynamix/javascript/ace/theme-merbivore_soft.js",
+   "dynamix/javascript/ace/theme-mono_industrial.js",
+   "dynamix/javascript/ace/theme-monokai.js",
+   "dynamix/javascript/ace/theme-nord_dark.js",
+   "dynamix/javascript/ace/theme-one_dark.js",
+   "dynamix/javascript/ace/theme-pastel_on_dark.js",
+   "dynamix/javascript/ace/theme-solarized_dark.js",
+   "dynamix/javascript/ace/theme-solarized_light.js",
+   "dynamix/javascript/ace/theme-sqlserver.js",
+   "dynamix/javascript/ace/theme-terminal.js",
+   "dynamix/javascript/ace/theme-textmate.js",
+   "dynamix/javascript/ace/theme-tomorrow.js",
+   "dynamix/javascript/ace/theme-tomorrow_night.js",
+   "dynamix/javascript/ace/theme-tomorrow_night_blue.js",
+   "dynamix/javascript/ace/theme-tomorrow_night_bright.js",
+   "dynamix/javascript/ace/theme-tomorrow_night_eighties.js",
+   "dynamix/javascript/ace/theme-twilight.js",
+   "dynamix/javascript/ace/theme-vibrant_ink.js",
+   "dynamix/javascript/ace/theme-xcode.js",
+   "dynamix/javascript/ace/worker-base.js",
+   "dynamix/javascript/ace/worker-coffee.js",
+   "dynamix/javascript/ace/worker-css.js",
+   "dynamix/javascript/ace/worker-html.js",
+   "dynamix/javascript/ace/worker-javascript.js",
+   "dynamix/javascript/ace/worker-json.js",
+   "dynamix/javascript/ace/worker-lua.js",
+   "dynamix/javascript/ace/worker-php.js",
+   "dynamix/javascript/ace/worker-xml.js",
+   "dynamix/javascript/ace/worker-xquery.js",
+   "dynamix/javascript/ace/worker-yaml.js",
+   "dynamix/javascript/dynamix.js",
+   "dynamix/javascript/jquery.apexcharts.js",
+   "dynamix/javascript/jquery.base64.js",
+   "dynamix/javascript/jquery.filedrop.js",
+   "dynamix/javascript/jquery.filetree.js",
+   "dynamix/javascript/jquery.searchable-select.js",
+   "dynamix/javascript/jquery.switchbutton.js",
+   "dynamix/javascript/jquery.tablesorter.widgets.js",
+   "dynamix/javascript/smoothie.js",
+   "dynamix/javascript/translate.en_US.js",
+   "dynamix/nchan/device_list",
+   "dynamix/nchan/disk_load",
+   "dynamix/nchan/file_manager",
+   "dynamix/nchan/notify_poller",
+   "dynamix/nchan/parity_list",
+   "dynamix/nchan/session_check",
+   "dynamix/nchan/tasks",
+   "dynamix/nchan/update_1",
+   "dynamix/nchan/update_2",
+   "dynamix/nchan/update_3",
+   "dynamix/nchan/ups_status",
+   "dynamix/nchan/vm_dashusage",
+   "dynamix/nchan/wg_poller",
+   "dynamix/nchan/wlan0",
+   "dynamix/scripts/agent",
+   "dynamix/scripts/bootmode",
+   "dynamix/scripts/btrfs_balance",
+   "dynamix/scripts/btrfs_check",
+   "dynamix/scripts/btrfs_scrub",
+   "dynamix/scripts/check.source",
+   "dynamix/scripts/console",
+   "dynamix/scripts/diagnostics",
+   "dynamix/scripts/disk_size",
+   "dynamix/scripts/emcmd",
+   "dynamix/scripts/error_interfaces",
+   "dynamix/scripts/exfat_check",
+   "dynamix/scripts/ext_check",
+   "dynamix/scripts/feedback",
+   "dynamix/scripts/flash_backup",
+   "dynamix/scripts/flash_backup_save",
+   "dynamix/scripts/ftpusers",
+   "dynamix/scripts/install_key",
+   "dynamix/scripts/manage_boot_params.sh",
+   "dynamix/scripts/mkbootpool",
+   "dynamix/scripts/monitor",
+   "dynamix/scripts/netconfig",
+   "dynamix/scripts/newperms",
+   "dynamix/scripts/nfsSettings",
+   "dynamix/scripts/notify",
+   "dynamix/scripts/ntfs_check",
+   "dynamix/scripts/open_ssl",
+   "dynamix/scripts/outgoingproxy",
+   "dynamix/scripts/parity_control",
+   "dynamix/scripts/parity_history",
+   "dynamix/scripts/powermode",
+   "dynamix/scripts/reiserfs_check",
+   "dynamix/scripts/reload_services",
+   "dynamix/scripts/replace_key_job",
+   "dynamix/scripts/restore_favorites",
+   "dynamix/scripts/rsyslog_config",
+   "dynamix/scripts/run_cmd",
+   "dynamix/scripts/select_case",
+   "dynamix/scripts/set_proxy",
+   "dynamix/scripts/share_size",
+   "dynamix/scripts/show_interfaces",
+   "dynamix/scripts/ssd_trim",
+   "dynamix/scripts/statuscheck",
+   "dynamix/scripts/system_information",
+   "dynamix/scripts/update_access",
+   "dynamix/scripts/update_services",
+   "dynamix/scripts/upnp_poller",
+   "dynamix/scripts/upnp_poller_start",
+   "dynamix/scripts/upnp_port",
+   "dynamix/scripts/wg_config",
+   "dynamix/scripts/wireless",
+   "dynamix/scripts/xfs_check",
+   "dynamix/scripts/zfs_scrub",
+   "dynamix/sheets/ArrayOperation.css",
+   "dynamix/sheets/Browse.css",
+   "dynamix/sheets/BrowseButton.css",
+   "dynamix/sheets/CPUvms.css",
+   "dynamix/sheets/CacheDevices.css",
+   "dynamix/sheets/DashStats.css",
+   "dynamix/sheets/DateTime.css",
+   "dynamix/sheets/DeviceIdentify.css",
+   "dynamix/sheets/DeviceInfo.css",
+   "dynamix/sheets/Diagnostics.css",
+   "dynamix/sheets/Disk.css",
+   "dynamix/sheets/DiskList.css",
+   "dynamix/sheets/DiskSettings.css",
+   "dynamix/sheets/DisplaySettings.css",
+   "dynamix/sheets/Eth0.css",
+   "dynamix/sheets/Flash.css",
+   "dynamix/sheets/InstallKey.css",
+   "dynamix/sheets/Language.css",
+   "dynamix/sheets/NetworkRules.css",
+   "dynamix/sheets/NewPerms.css",
+   "dynamix/sheets/Notifications.css",
+   "dynamix/sheets/PHPsettings.css",
+   "dynamix/sheets/PowerModeCpu.css",
+   "dynamix/sheets/RoutingTable.css",
+   "dynamix/sheets/SMBExtras.css",
+   "dynamix/sheets/ShareEdit.css",
+   "dynamix/sheets/ShareList.css",
+   "dynamix/sheets/SysDevs.css",
+   "dynamix/sheets/SysDrivers.css",
+   "dynamix/sheets/Syslinux.css",
+   "dynamix/sheets/Syslog.css",
+   "dynamix/sheets/SyslogSettings.css",
+   "dynamix/sheets/SystemDisks.css",
+   "dynamix/sheets/UserAdd.css",
+   "dynamix/sheets/UserEdit.css",
+   "dynamix/sheets/UserList.css",
+   "dynamix/sheets/WG0.css",
+   "dynamix/sheets/Wireless.css",
+   "dynamix/styles/bitstream-bold-italic.woff",
+   "dynamix/styles/bitstream-bold.woff",
+   "dynamix/styles/bitstream-italic.woff",
+   "dynamix/styles/bitstream.woff",
+   "dynamix/styles/clear-sans-bold-italic.woff",
+   "dynamix/styles/clear-sans-bold.woff",
+   "dynamix/styles/clear-sans-italic.woff",
+   "dynamix/styles/clear-sans.woff",
+   "dynamix/styles/context.standalone.css",
+   "dynamix/styles/default-base.css",
+   "dynamix/styles/default-cases.css",
+   "dynamix/styles/default-color-palette.css",
+   "dynamix/styles/default-dynamix.css",
+   "dynamix/styles/default-fonts.css",
+   "dynamix/styles/docker-icon.woff",
+   "dynamix/styles/font-awesome.css",
+   "dynamix/styles/font-awesome.woff",
+   "dynamix/styles/font-cases.woff",
+   "dynamix/styles/font-unraid.woff",
+   "dynamix/styles/jquery.filetree.css",
+   "dynamix/styles/jquery.searchable-select.css",
+   "dynamix/styles/jquery.sweetalert.css",
+   "dynamix/styles/jquery.switchbutton.css",
+   "dynamix/styles/jquery.ui.css",
+   "dynamix/styles/themes/README.md",
+   "dynamix/styles/themes/azure.css",
+   "dynamix/styles/themes/black.css",
+   "dynamix/styles/themes/gray.css",
+   "dynamix/styles/themes/white.css",
+   "dynamix/system/VM",
+   "dynamix/system/ZFS_cache",
+   "dynamix/template.php",
+   "unRAIDServer/EULA.page",
+   "unRAIDServer/README.md",
+   "unRAIDServer/icons/eula.png",
+   "unRAIDServer/icons/license.png",
+   "unRAIDServer/images/unRAIDServer.png",
+   "unRAIDServer/tests/unRAIDServer_preflight_test.sh",
+   "unRAIDServer/unRAIDServer.plg"
+  ]
+ },
+ "official_plugins": [
+  "dynamix.unraid.net",
+  "coral-driver",
+  "dvb-driver",
+  "nvidia-driver",
+  "apprise",
+  "dlandon.cache.dirs",
+  "ci-runner-farm",
+  "ci-runner-farm-nightly",
+  "community.applications",
+  "fix.common.problems",
+  "recycle.bin",
+  "tips.and.tweaks",
+  "unassigned.devices-plus",
+  "unassigned.devices.preclear",
+  "unassigned.devices",
+  "unraid.patch"
+ ],
+ "official_plugins_source": "Community Applications feed (https://raw.githubusercontent.com/Squidly271/AppFeed/master/applicationFeed.json) of 2026-12-04: plugins with Author 'Limetech' or 'Lime Technology'"
+}

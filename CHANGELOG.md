@@ -2,6 +2,14 @@
 
 Copied by the build from the <CHANGES> block of unraid-chronostasis.plg; edit the .plg, not this file.
 
+## 2026.12.07a
+- New Plugins tab: looks for plugins that get in each other's way, or in Unraid's. It runs only when you use its Check now button, changes nothing and wakes no disk: it reads plugin files, package records, settings under /boot/config, /proc and /sys, and opens nothing under /mnt or /dev.
+- It looks at: commands one plugin brings and others use (python3, perl, node), what Community Applications says about each plugin, known pairs that should not run together, Unraid files changed by plugins, two plugins on one setting, driver settings, schedules at the same minute, flash writes, two plugins on one port, leftovers, and how many plugins poll drives.
+- Each finding says what was found, why it matters, an example, what you can do on Unraid's own pages, how to undo it, and its sources with the date they were read. Nothing is changed for you.
+- A deprecated plugin with no successor named by Community Applications lists other maintainers' versions with facts from the feed (in Apps since, version, downloads, minimum Unraid). None is recommended; the choice is yours.
+- The knowledge base ships with the plugin and is never downloaded. Every entry has public sources and a date by which it is read again; an entry past that date is marked on the page.
+- Copy report gives a text to paste in a support thread: the names and versions of plugins listed in Community Applications, the Unraid and Chronostasis versions, and the finding ids. No paths, settings or names of private plugins.
+
 ## 2026.11.16a
 - An image difference now says whether each image can still be pulled. Chronostasis asks the two registries anonymously, the way docker pull does, and keeps each answer for 6 hours.
 - When your image can't be pulled any more and the template's image can, the guide says the template's image replaces it and shows how to change Repository. Example: vdsm/virtual-dsm on Docker Hub, now ghcr.io/vdsm/virtual-dsm.

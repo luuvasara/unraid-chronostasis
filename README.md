@@ -86,13 +86,37 @@ Values are shown only on your own server; they are never in reports or in anythi
 
 The report holds only what you added to it or asked about; nothing goes in by itself. Each app gets its own text to copy, with a link to its support thread: field names, app, image, template addresses, and the plugin and Unraid versions, plus any field mappings you added. Post it wherever you choose. Hostnames, IP addresses and share paths are left out.
 
+## Plugins tab
+
+Plugins can get in each other's way, or in Unraid's: one plugin brings python3 and another needs it, two plugins set the CPU governor, a plugin changes one of Unraid's own files, Community Applications marks a plugin deprecated. The Plugins tab looks for these when you press Check now.
+
+![Plugins](docs/screenshots/plugins.png)
+
+Each finding says what was found, why it matters, an example, what you can do on Unraid's own pages, how to undo it, and its sources with the date they were read. Findings come in four groups: Act now (can lose data or break the server), Check (something does not work as you expect), Good to know (works now, but a removal or an update can break it) and For reference.
+
+What it looks at:
+
+- Commands one plugin brings and others use (python3, perl, node), and which plugin provides them
+- What Community Applications says about each installed plugin: deprecated, blacklisted, not for this Unraid version, a missing requirement, a moderator note. For a deprecated plugin with no successor named there, other maintainers' versions are listed with facts from the feed; none is recommended
+- Known pairs of plugins that should not run together, from a knowledge base that ships with the plugin
+- Unraid files that plugins change, and whether a file is changed now
+- Two plugins that set the same system setting, driver settings in `/boot/config/modprobe.d`, two packages with the same file
+- Jobs that start at the same minute (with [Timetable](https://github.com/luuvasara/unraid-timetable) installed, its own overlap warnings)
+- Writes to the flash drive in the last hour, two plugins on one port, leftovers in `/boot/extra` and `plugins-error`, and how many plugins poll drives for SMART data
+
+The check is read-only: it reads plugin files, package records, settings under `/boot/config`, `/proc` and `/sys`. It opens nothing under `/mnt` or `/dev` and runs no program, so no disk spins up. Nothing is changed for you; each step names the page or file where you make the change. The report stays in RAM.
+
+The knowledge base is part of each release and is never downloaded. Every entry cites public sources and has a date by which they are read again; an entry past that date is marked on the page.
+
+Copy report gives a text to paste in a support thread: the names and versions of plugins listed in Community Applications, the Unraid and Chronostasis versions, and the finding ids. No paths, settings or names of private plugins.
+
 ## Install
 
 Requires Unraid 6.12 or later. In **Plugins, Install Plugin**, paste:
 
     https://raw.githubusercontent.com/luuvasara/unraid-chronostasis/main/unraid-chronostasis.plg
 
-Nothing is checked at install or at boot. Open **Settings, Chronostasis** and press **Check now**.
+Nothing is checked at install or at boot. Open **Settings, Chronostasis** and press **Check now**, on the Check tab for templates and on the Plugins tab for plugins.
 
 ## What a check does
 

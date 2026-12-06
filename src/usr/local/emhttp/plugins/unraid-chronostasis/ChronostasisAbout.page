@@ -1,4 +1,4 @@
-Menu="Chronostasis:2"
+Menu="Chronostasis:3"
 Title="About"
 Tag="info-circle"
 Markdown="false"
@@ -23,6 +23,6 @@ $cs_e = fn($s) => htmlspecialchars((string)$s, ENT_QUOTES);
 <?php endforeach; ?>
   </details>
 <?php endif; ?>
-  <p class="cs-muted">Compares the old settings of your Docker containers with Community Applications and helps you upgrade them through Unraid's form. It sends nothing.</p>
+  <p class="cs-muted">Compares the old settings of your Docker containers with Community Applications and helps you upgrade them through Unraid's form. The Plugins tab looks for plugins that get in each other's way, read-only. It sends nothing.</p>
   <p class="cs-muted" id="cs-more"><a href="https://github.com/search?q=owner%3Aluuvasara+unraid&amp;type=repositories" target="_blank" rel="noopener noreferrer">More Unraid plugins</a></p>
 </div>

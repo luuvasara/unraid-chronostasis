@@ -1,0 +1,15 @@
+Menu="Chronostasis:2"
+Title="Plugins"
+Tag="puzzle-piece"
+Markdown="false"
+---
+<?php
+/* The Plugins check: drawn here from the last report (include/plugins.php escapes every value); assets/plugins.js
+ * only starts a check, waits for it and builds the copy text. */
+$cs_root = ($docroot ?? '/usr/local/emhttp') . '/plugins/unraid-chronostasis';
+require_once "$cs_root/include/plugins.php";
+$cs_v = substr(md5(@md5_file("$cs_root/assets/plugins.js") . @md5_file("$cs_root/assets/chronostasis.css")), 0, 10);
+?>
+<link rel="stylesheet" href="/plugins/unraid-chronostasis/assets/chronostasis.css?v=<?=$cs_v?>">
+<?=cc_render(cc_report(), cc_state(), cc_kb_updated())?>
+<script src="/plugins/unraid-chronostasis/assets/plugins.js?v=<?=$cs_v?>" data-csrf="<?=htmlspecialchars($var['csrf_token'] ?? '', ENT_QUOTES)?>" data-running="<?=cc_state()['running'] ? '1' : '0'?>"></script>

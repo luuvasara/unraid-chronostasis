@@ -43,7 +43,9 @@ grep -nE '(^|[^_a-z])(exec|shell_exec|passthru|system|popen|proc_open)\(|unlink'
 CS_TEMPLATES=$T CS_FCPFEED=/nonexistent CS_FEED_URLS=http://127.0.0.1:9/none CS_CACHE=$W/nofeed CS_RUN=$W/run2 CS_DOCKER=$W/docker php "$P/scripts/check.php" 2>/dev/null
 RC=$?; grep -q 'Could not get the Community' "$W/run2/state.json" && [ "$RC" = 1 ] && ok "no feed: a clear error" || bad "no feed rc=$RC"
 
-grep -rIl -iE 'python|\.py\b' "$P" && bad "python in the plugin" || ok "no Python in the plugin"
+# no Python code in the plugin (the Plugins check names python3 as a command other plugins bring, which is text)
+{ find "$P" -name '*.py'; grep -rlE '^#!.*python' "$P"; } | grep . && bad "python in the plugin" || ok "no Python in the plugin"
+printf '#!/usr/bin/env python3\n' >"$W/py-sample"; grep -lE '^#!.*python' "$W/py-sample" >/dev/null && ok "the Python check catches a python script" || bad "the Python check cannot fail"
 # status.php gives the page the counts, and the flag behind them, from the report on disk
 J=$(CS_CACHE=$W/cache CS_RUN=$W/run CS_CONFIG=$W/noconfig php "$P/include/status.php")
 python3 -I -c 'import json,sys; c=json.loads(sys.argv[1])["report"]["counts"]; sys.exit(0 if (c["issues"],c["issueApps"])==(7,5) and c["others"]==22 else 1)' "$J" && ok "status.php: 7 to check on 5 apps (no dead address without the status check), 22 other differences" || bad "status.php counts: $J"
@@ -61,6 +63,20 @@ done
 grep -rIlE 'never read|values are not read|without reading' "$HERE/README.md" "$P/README.md" "$P"/*.page "$P/include" "$P/assets" && bad "old wording about reading values" || ok "no wording about values not being read"
 grep -qE 'value\.php|cs_field_value|cs_read_value' "$P/scripts/check.php" "$P/include/share.php" "$P/include/status.php" "$P/include/detect.php" && ! grep -q 'value.php gives the page' "$P/include/detect.php" && bad "the check or the share text reaches a value" || ok "check, status and share do not load the value reader"
 grep -qE 'file_put_contents|fopen|error_log|cs_write_json' "$P/include/value.php" && bad "value.php writes" || ok "the value reader writes nothing"
+
+# Plugins check: the knowledge base passes the release gate (public sources, no entry past its recheck date), and
+# the gate fails on a private reference and on a past date (controls)
+KB=$P/include/conflicts-kb.json
+G=$(php "$HERE/tests/kb-gate.php" "$KB"); [ -z "$G" ] && ok "knowledge base: release gate passes" || bad "knowledge base gate: $G"
+php -r '$k=json_decode(file_get_contents($argv[1]),true); $k["entries"][0]["sources"][0]["ref"]="notes/x.md:1"; file_put_contents($argv[2],json_encode($k));' "$KB" "$W/kb-private.json"
+# (the gate exits 1 on a finding; its text is kept first so pipefail does not hide a match)
+G=$(php "$HERE/tests/kb-gate.php" "$W/kb-private.json"); grep -q 'private reference' <<<"$G" && ok "knowledge base gate: a private reference fails (control)" || bad "the gate misses a private reference"
+G=$(php "$HERE/tests/kb-gate.php" "$KB" 2099-01-01); grep -q 'past its recheck date' <<<"$G" && ok "knowledge base gate: an entry past its recheck date fails (control)" || bad "the gate misses a past recheck date"
+php -r '$k=json_decode(file_get_contents($argv[1]),true); $k["classes"]["port"]["sources"][0]["ref"]="bind(2)"; file_put_contents($argv[2],json_encode($k));' "$KB" "$W/kb-noaddr.json"
+G=$(php "$HERE/tests/kb-gate.php" "$W/kb-noaddr.json"); grep -q 'without an https address' <<<"$G" && ok "knowledge base gate: a source with no address fails (control)" || bad "the gate misses a source with no address"
+grep -rnPI '(?<![\w/.:-])(?!https?:)[\w.-]+/[\w./-]+\.(md|tsv|claims):[0-9]' "$P" "$HERE/README.md" && bad "a local note is cited in shipped files" || ok "shipped files cite no local note"
+printf 'see notes/x.md:12\n' >"$W/note-sample"; grep -qPI '(?<![\w/.:-])(?!https?:)[\w.-]+/[\w./-]+\.(md|tsv|claims):[0-9]' "$W/note-sample" && ok "the local-note check catches one (control)" || bad "the local-note check cannot fail"
+grep -q 'heuristic' "$P/include/conflicts.php" && bad "a heuristic detector is back" || ok "no heuristic detectors (left out of this release)"
 
 # install message
 S=$P/scripts/chronostasis

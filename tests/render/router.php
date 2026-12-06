@@ -5,10 +5,11 @@ $webroot = getenv('WEBROOT');
 $plug = "$webroot/plugins/unraid-chronostasis";
 $uri = parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH);
 if (preg_match('~^/plugins/unraid-chronostasis/include/(status|action)\.php$~', $uri, $m)) { require "$plug/include/{$m[1]}.php"; return true; }
+if ($uri === '/axe.min.js' && getenv('AXE_JS')) { header('Content-Type: text/javascript'); readfile(getenv('AXE_JS')); return true; }
 if (strpos($uri, '/plugins/') === 0 || strpos($uri, '/webGui/') === 0) return false;
 $docroot = $webroot;
 $var = @parse_ini_file(getenv('CS_VARINI')) ?: [];
-$page = isset($_GET['about']) ? 'ChronostasisAbout.page' : 'ChronostasisCheck.page';
+$page = isset($_GET['about']) ? 'ChronostasisAbout.page' : (isset($_GET['plugins']) ? 'ChronostasisPlugins.page' : 'ChronostasisCheck.page');
 $legacy = getenv('WEBGUI') === '6.12';
 $styles = $legacy ? ['default-fonts', 'default-cases', 'font-awesome', "default-$theme", "dynamix-$theme"]
                   : ['default-fonts', 'default-cases', 'font-awesome', 'default-color-palette', 'default-base', 'default-dynamix', "themes/$theme"];
@@ -16,6 +17,21 @@ $styles = $legacy ? ['default-fonts', 'default-cases', 'font-awesome', "default-
 <?php foreach ($styles as $c): ?><link rel="stylesheet" href="/webGui/styles/<?=$c?>.css"><?php endforeach; ?>
 <style>body{padding:16px;background:var(--background-color,#111);color:var(--text-color,#ddd)}</style></head><body>
 <?php eval('?>' . explode("\n---\n", file_get_contents("$plug/$page"), 2)[1]); ?>
+<?php if (isset($_GET['axe'])): ?>
+<script src="/axe.min.js"></script>
+<script>/* test only: axe-core on the plugin's own part of the page (Unraid's header is not ours), target-size included;
+   with openall every details element is opened first, so closed findings are checked too. The result goes into the
+   DOM for --dump-dom; screenshots never load this. */
+window.addEventListener('load', function () {
+  if (/[?&]openall/.test(location.search)) document.querySelectorAll('details').forEach(function (d) { d.open = true; });
+  axe.run(document.querySelector('.cs'), { resultTypes: ['violations'], rules: { 'target-size': { enabled: true } } }).then(function (r) {
+    var p = document.createElement('pre'); p.id = 'axe-out';
+    p.textContent = JSON.stringify(r.violations.map(function (v) { return [v.id, v.impact, v.nodes.length, v.nodes[0].target.join(' ')]; }));
+    document.body.appendChild(p);
+  });
+});
+</script>
+<?php endif; ?>
 <?php if (isset($_GET['do'])): ?>
 <script>/* test only: steps of ?do=, one a beat. A selector clicks; find:TEXT presses Next until the walkthrough shows
    TEXT; pick:VALUE chooses in the pairing list. */

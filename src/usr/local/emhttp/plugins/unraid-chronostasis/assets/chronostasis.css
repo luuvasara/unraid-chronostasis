@@ -102,3 +102,31 @@
 .cs .cs-links a { display: inline-block; min-height: 24px; line-height: 24px; }
 .cs-dialog { max-width: 640px; border: 1px solid var(--cs-border); border-radius: 4px; padding: 16px 20px; }
 .cs-dialog::backdrop { background: rgba(0, 0, 0, 0.5); }
+/* Plugins tab. Severity is always a word too; the left border colour repeats it (WCAG 1.4.1: never colour alone). */
+.cc { --cc-notice: color-mix(in srgb, var(--link-text-color, #486dba) 70%, var(--text-color, currentColor)); --cc-info: var(--cs-border); }
+.cc-note { padding: 6px 10px; border-left: 3px solid var(--cs-warn); background: var(--cs-surface); }
+.cc-sum { display: flex; flex-wrap: wrap; gap: 8px; list-style: none; padding: 0; margin: 8px 0; }
+.cc-chip { padding: 4px 10px; border: 1px solid var(--cs-border); border-left-width: 4px; border-radius: 4px; }
+.cc-item { border: 1px solid var(--cs-border); border-left-width: 4px; border-radius: 4px; margin: 6px 0; }
+.cc-sev-error { border-left-color: var(--cs-error); }
+.cc-sev-warning { border-left-color: var(--cs-warn); }
+.cc-sev-notice { border-left-color: var(--cc-notice); }
+.cc-sev-info { border-left-color: var(--cc-info); }
+.cc-item > summary, .cc-notes > summary { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding: 8px 12px; cursor: pointer; list-style: none; min-height: 24px; }
+.cc-item > summary::-webkit-details-marker, .cc-notes > summary::-webkit-details-marker { display: none; }
+.cc-item > summary::before, .cc-notes > summary::before { content: "\25B8"; width: 1em; }
+.cc-item[open] > summary::before, .cc-notes[open] > summary::before { content: "\25BE"; }
+.cc-item > summary:hover, .cc-item > summary:focus-visible, .cc-notes > summary:hover, .cc-notes > summary:focus-visible { background: var(--cs-surface); }
+.cc-item > summary:focus-visible, .cc-notes > summary:focus-visible { outline: 2px solid var(--cs-warn); outline-offset: -2px; }
+.cc-sev { font-weight: 600; min-width: 7.5em; }
+.cc-title { flex: 1 1 380px; font-weight: 600; overflow-wrap: anywhere; }
+.cc-in { padding: 4px 16px 12px 32px; border-top: 1px solid var(--cs-border); overflow-wrap: anywhere; line-height: 1.5; }
+.cc-in h3 { margin: 12px 0 4px; font-size: 1em; text-transform: none; letter-spacing: normal; }
+.cc-in ul, .cc-in ol, .cc-notes ul { margin: 0; padding-left: 20px; }
+.cc-in li, .cc-notes li { margin: 3px 0; }
+.cc-src q { color: var(--cs-text-muted); }
+.cc-src a { text-decoration: underline; }
+.cc-id { margin-top: 12px; font-size: 0.9em; }
+.cc-notes { border: 1px solid var(--cs-border); border-radius: 4px; margin: 12px 0; }
+.cc-notes > p, .cc-notes > ul { margin: 6px 16px 10px; overflow-wrap: anywhere; line-height: 1.5; }
+@media (max-width: 640px) { .cc-in { padding-left: 14px; } .cc-title { flex-basis: 100%; } }

@@ -18,6 +18,19 @@ if ($a === 'check') {
   exec(escapeshellarg(cs_path('script')) . ' check 2>&1', $out, $rc);
   cs_out($rc === 0 ? 200 : ($rc === 3 ? 409 : 500), ['ok' => $rc === 0, 'message' => implode("\n", array_slice($out, -2)), 'error' => implode("\n", array_slice($out, -2))]);
 }
+/* the Plugins tab: start the read-only scan, ask whether it runs, build the copy text */
+if ($a === 'plugins') {
+  exec(escapeshellarg(cs_path('script')) . ' plugins 2>&1', $out, $rc);
+  cs_out($rc === 0 ? 200 : ($rc === 3 ? 409 : 500), ['ok' => $rc === 0, 'running' => $rc === 3, 'error' => $rc === 0 ? '' : implode("\n", array_slice($out, -2))]);
+}
+if ($a === 'pluginsstate') {
+  require_once __DIR__ . '/plugins.php';
+  cs_out(200, ['ok' => true] + cc_state());
+}
+if ($a === 'pluginsshare') {
+  require_once __DIR__ . '/plugins.php';
+  cs_out(200, ['ok' => true, 'text' => cc_share_text(cc_report(), cs_plugin_version(), cs_unraid_version())]);
+}
 if ($a === 'dismiss' || $a === 'restore') {
   $id = $_POST['id'] ?? ''; $fp = $_POST['fp'] ?? '';
   if (!is_string($id) || !preg_match('/^[0-9a-f]{16}$/', $id) || !is_string($fp) || !preg_match('/^[0-9a-f]{12}$/', $fp)) cs_out(400, ['ok' => false, 'error' => 'invalid item']);

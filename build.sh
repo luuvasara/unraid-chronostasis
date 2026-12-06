@@ -17,6 +17,8 @@ changes | LC_ALL=C grep -nP '[^\x00-\x7F]' && { echo "FATAL: <CHANGES> must be A
   echo "Copied by the build from the <CHANGES> block of $NAME.plg; edit the .plg, not this file."; echo
   changes | sed -e 's/^###/\n## /' | sed '1{/^$/d}'
 } >"$HERE/CHANGELOG.md"
+# the Plugins check's knowledge base: public sources only, no entry past its recheck date (tests/kb-gate.php)
+php "$HERE/tests/kb-gate.php" "$HERE/src/usr/local/emhttp/plugins/$NAME/include/conflicts-kb.json" || { echo "FATAL: knowledge base gate"; exit 1; }
 OUT=$HERE/packages; mkdir -p "$OUT"
 PKG=$OUT/$NAME-$VER-x86_64-1.txz
 P=usr/local/emhttp/plugins/$NAME

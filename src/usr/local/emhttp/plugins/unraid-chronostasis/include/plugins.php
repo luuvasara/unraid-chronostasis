@@ -1,0 +1,210 @@
+<?php
+/* unraid-chronostasis: the Plugins tab. The report comes from scripts/conflicts.php (read-only scan, started by
+ * Check now); this file draws it server-side, every value escaped, and builds the text for Copy report.
+ * Nothing here changes the server. */
+require_once __DIR__ . '/lib.php';
+require_once __DIR__ . '/share.php';
+
+const CC_SEV = [
+  'error' => ['Act now', 'can lose data or break the server'],
+  'warning' => ['Check', 'something does not work as you expect'],
+  'notice' => ['Good to know', 'works now, but a change such as a removal or an update can break it'],
+  'info' => ['For reference', 'nothing to do unless you want to'],
+];
+const CC_CLASS = ['runtime' => 'Shared command', 'feed' => 'Apps status', 'retired' => 'Retired', 'overlap' => 'Overlap',
+  'smart' => 'Disk polling', 'fuse' => 'Share layer', 'patch' => 'Changes Unraid files', 'files' => 'Same file',
+  'modprobe' => 'Drivers', 'tweak' => 'Same setting', 'cron' => 'Schedule', 'flash' => 'Flash writes',
+  'leftover' => 'Leftover', 'port' => 'Port'];
+/* What the check looks at, each with the reason and an example: shown on the page, so "nothing found" says what was looked at. */
+const CC_CHECKS = [
+  ['Shared commands', 'which plugin brings python3, perl or node, and which plugins use it. Removing the one that brings it breaks the others.', 'python3 comes with a cache plugin, and a disk plugin uses it.'],
+  ['Apps status', 'what Community Applications says about each installed plugin: deprecated, blacklisted, not for this Unraid version, a missing requirement, a moderator note.', 'a deprecated plugin, with other maintainers\' versions listed as facts.'],
+  ['Known pairs', 'plugins whose own authors or code say they should not run together (the knowledge base shipped with Chronostasis).', 'a plugin whose post says to turn Folder Caching off.'],
+  ['Disk polling', 'how many plugins can ask drives for SMART data or the power state, besides Unraid.', 'two dashboards that both read SMART data.'],
+  ['Share layers', 'file systems mounted over the user shares by a plugin.', 'a FUSE layer on /mnt/user.'],
+  ['Unraid files changed by plugins', 'which plugins write to files Unraid ships, and whether a file is changed now.', 'a plugin that patches a Docker page file and keeps a .orig copy.'],
+  ['Same file', 'two installed packages that own the same file.', 'two editions of one plugin.'],
+  ['Drivers', 'driver settings in /boot/config/modprobe.d that two plugins share or set twice.', 'two Realtek driver plugins and one blacklist file.'],
+  ['Same setting', 'two plugins that set the same system setting, with the values they set.', 'CPU governor set by two tweak plugins.'],
+  ['Schedules', 'jobs of plugins that start at the same minute (through Timetable when it is installed).', 'two backups at 03:00.'],
+  ['Flash writes', 'plugins that wrote to the flash drive in the last hour.', 'a plugin keeping a database on /boot.'],
+  ['Leftovers', 'packages in /boot/extra, packages of plugins no longer installed, plugins Unraid did not install at boot.', 'a .plg in plugins-error.'],
+  ['Ports', 'two plugins set to the same port in their settings.', 'two plugins on port 8080.'],
+];
+
+function cc_h($s): string { return htmlspecialchars((string)$s, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); }
+
+/* The last report, or null. */
+function cc_report(): ?array {
+  $r = cs_read_json(cs_path('cache') . '/plugins.json');
+  return isset($r['findings']) && is_array($r['findings']) ? $r : null;
+}
+/* Is a check running (its helper holds plugins.lock), and how did the last one end. */
+function cc_state(): array {
+  $run = cs_path('run');
+  $running = false;
+  if (is_file("$run/plugins.lock") && ($fh = @fopen("$run/plugins.lock", 'r'))) {
+    $running = !flock($fh, LOCK_SH | LOCK_NB);
+    if (!$running) flock($fh, LOCK_UN);
+    fclose($fh);
+  }
+  $last = cs_read_json("$run/plugins-last.json");
+  $err = '';
+  if (!$running && isset($last['rc']) && (int)$last['rc'] !== 0)
+    $err = 'The last check stopped (exit code ' . (int)$last['rc'] . '): ' . cs_text(trim((string)@file_get_contents("$run/plugins.err", false, null, 0, 2000)), 300);
+  return ['running' => $running, 'error' => $err];
+}
+function cc_kb_updated(): string {
+  $k = json_decode((string)@file_get_contents(__DIR__ . '/conflicts-kb.json'), true);
+  return is_array($k) ? (string)($k['updated'] ?? '') : '';
+}
+
+/* A source line: a leading https address becomes a link, the rest is text. */
+function cc_source(array $s): string {
+  $ref = (string)($s['ref'] ?? '');
+  $out = cc_h($ref);
+  if (preg_match('#^(https://[^\s()<>"\']+)(.*)$#s', $ref, $m) && cs_http_url($m[1]) !== '')
+    $out = '<a href="' . cc_h($m[1]) . '" target="_blank" rel="noopener noreferrer">' . cc_h($m[1]) . '</a>' . cc_h($m[2]);
+  $out .= ' <span class="cs-muted">(read ' . cc_h($s['date'] ?? '') . ')</span>';
+  if (!empty($s['quote'])) $out .= '<br><q>' . cc_h($s['quote']) . '</q>';
+  return $out;
+}
+
+function cc_render(?array $r, array $state, string $kbNow): string {
+  ob_start();
+  $count = $r ? array_count_values(array_map(fn($f) => (string)($f['severity'] ?? ''), $r['findings'])) : [];
+  $due = $r ? array_flip(array_map('strval', $r['kbDue'] ?? [])) : [];
+  ?>
+<div class="cs cc" id="cc-root" data-base="/plugins/unraid-chronostasis">
+  <p>Looks for plugins that get in each other's way, or in Unraid's: a command one plugin brings and others use, two
+  plugins on one setting, changes to Unraid's own files, what Community Applications says about each plugin. Each
+  finding says why it matters, what you can do, and where that comes from. The check is read-only: it changes nothing
+  and wakes no disk. It runs only when you press Check now.</p>
+  <div class="cs-bar">
+    <div class="cs-status" id="cc-status" role="status">
+<?php if ($state['running']): ?>
+      <span class="cs-headline">Checking plugins...</span> <span class="cs-muted">This page updates when the check is done.</span>
+<?php elseif ($r): ?>
+      <span class="cs-headline"><?=count($r['findings']) ? count($r['findings']) . ' finding' . (count($r['findings']) === 1 ? '' : 's') : 'Nothing found'?></span>
+      <span class="cs-muted">Checked <?=cc_h(date('Y-m-d H:i', strtotime((string)($r['time'] ?? '')) ?: 0))?> · <?=(int)($r['plugins'] ?? 0)?> plugins · Unraid <?=cc_h($r['unraid'] ?? '?')?> · knowledge base of <?=cc_h($r['kbUpdated'] ?? '?')?></span>
+<?php else: ?>
+      <span class="cs-headline">Not checked yet</span> <span class="cs-muted">Press Check now. It reads plugin files and the Community Applications list already on this server.</span>
+<?php endif; ?>
+    </div>
+    <button type="button" id="cc-check" title="Reads the plugin files on this server and compares them. Changes nothing, wakes no disk."<?=$state['running'] ? ' disabled' : ''?>>Check now</button>
+    <button type="button" id="cc-copy" title="Shows a text with plugin names, versions and finding ids, to paste in a support thread. Nothing is sent."<?=$r ? '' : ' disabled'?>>Copy report</button>
+  </div>
+<?php if ($state['error']): ?>
+  <p class="cs-err" role="alert"><?=cc_h($state['error'])?></p>
+<?php endif; ?>
+  <div class="cc-share" id="cc-share" hidden>
+    <p>Paste this wherever you ask for help, for example a plugin's support thread. It holds the names and versions of
+    plugins listed in Community Applications, the Unraid and Chronostasis versions and the finding ids; no paths,
+    settings or names of private plugins. The plugin sends nothing.</p>
+    <textarea class="cs-share" id="cc-share-text" rows="12" readonly aria-label="Plugin check report to copy"></textarea>
+    <p><button type="button" id="cc-share-copy" title="Copies the text above to the clipboard.">Copy</button> <span id="cc-share-msg" role="status"></span></p>
+  </div>
+<?php if ($r): ?>
+<?php if ($kbNow !== '' && ($r['kbUpdated'] ?? '') !== $kbNow): ?>
+  <p class="cc-note">This report was made with the knowledge base of <?=cc_h($r['kbUpdated'] ?? '?')?>; this version of Chronostasis has the one of <?=cc_h($kbNow)?>. Press Check now for the current text.</p>
+<?php endif; ?>
+<?php if ($due): ?>
+  <p class="cc-note">Knowledge base entries past the date by which they must be read again from their sources: <?=cc_h(implode(', ', array_keys($due)))?>. What they say may no longer hold; findings from them are marked.</p>
+<?php endif; ?>
+  <ul class="cc-sum" aria-label="Findings by importance">
+<?php foreach (CC_SEV as $s => [$w, $why]): ?>
+    <li class="cc-chip cc-sev-<?=$s?>"><b><?=(int)($count[$s] ?? 0)?></b> <?=cc_h($w)?> <span class="cs-muted">(<?=cc_h($why)?>)</span></li>
+<?php endforeach; ?>
+  </ul>
+<?php if ($r['findings']): ?>
+  <p class="cs-muted">Open a finding for what was found, why it matters, what to do and how to undo it. Nothing is changed for you: each step names the page or file where you make the change yourself.</p>
+<?php else: ?>
+  <p>Nothing found in the checks listed below.</p>
+<?php endif; ?>
+<?php foreach ($r['findings'] as $i => $f):
+  $s = isset(CC_SEV[$f['severity'] ?? '']) ? $f['severity'] : 'info'; ?>
+  <details class="cc-item cc-sev-<?=$s?>"<?=$i === 0 ? ' open' : ''?>>
+    <summary>
+      <span class="cc-sev"><?=cc_h(CC_SEV[$s][0])?></span>
+      <span class="cc-title"><?=cc_h($f['title'] ?? '')?></span>
+      <span class="cs-tag"><?=cc_h(CC_CLASS[$f['class'] ?? ''] ?? ($f['class'] ?? ''))?></span>
+<?php if (($f['fcp'] ?? '') === 'flags'): ?>
+      <span class="cs-tag" title="Fix Common Problems reports this too; here you get why, what to do and what depends on it">also in Fix Common Problems</span>
+<?php endif; ?>
+<?php if (!empty($f['kb']) && isset($due[$f['kb']])): ?>
+      <span class="cs-tag cs-strong" title="The knowledge base entry behind this finding is past its recheck date">past recheck date</span>
+<?php endif; ?>
+    </summary>
+    <div class="cc-in">
+      <h3>What was found</h3>
+      <ul><?php foreach (($f['facts'] ?? []) as $x): ?><li><?=cc_h($x)?></li><?php endforeach; ?></ul>
+<?php if (!empty($f['why'])): ?>
+      <h3>Why it matters</h3>
+      <p><?=cc_h($f['why'])?></p>
+<?php endif; ?>
+<?php if (!empty($f['example'])): ?>
+      <p class="cs-muted"><b>For example:</b> <?=cc_h($f['example'])?></p>
+<?php endif; ?>
+<?php if (!empty($f['resolution'])): ?>
+      <h3>What to do</h3>
+      <ol><?php foreach ($f['resolution'] as $x): ?><li><?=cc_h($x)?></li><?php endforeach; ?></ol>
+<?php endif; ?>
+<?php if (!empty($f['undo'])): ?>
+      <p><b>To undo:</b> <?=cc_h($f['undo'])?></p>
+<?php endif; ?>
+<?php if (!empty($f['sources'])): ?>
+      <h3>Sources</h3>
+      <ul class="cc-src"><?php foreach ($f['sources'] as $x): if (is_array($x)): ?><li><?=cc_source($x)?></li><?php endif; endforeach; ?></ul>
+<?php endif; ?>
+      <p class="cs-muted cc-id">Finding id <?=cc_h($f['key'] ?? '')?><?=!empty($f['kb']) ? ' · knowledge base entry ' . cc_h($f['kb']) : ' · found by a general check, not a known pair'?></p>
+    </div>
+  </details>
+<?php endforeach; ?>
+<?php if (!empty($r['notes'])): ?>
+  <details class="cc-notes"><summary>Notes from the check (<?=count($r['notes'])?>)</summary>
+    <p class="cs-muted">What the check skipped or did not count, and why. None of these is a finding.</p>
+    <ul><?php foreach ($r['notes'] as $n): ?><li><?=cc_h($n)?></li><?php endforeach; ?></ul>
+  </details>
+<?php endif; ?>
+<?php endif; ?>
+  <details class="cc-notes"<?=$r && !$r['findings'] ? ' open' : ''?>><summary>What is checked</summary>
+    <p class="cs-muted">Every check reads files only: plugin files, package records, settings under /boot/config, /proc and /sys. Nothing under /mnt or /dev is opened and no program is run, so no disk spins up.</p>
+    <ul><?php foreach (CC_CHECKS as [$t, $what, $ex]): ?><li><b><?=cc_h($t)?>:</b> <?=cc_h($what)?> <span class="cs-muted">For example: <?=cc_h($ex)?></span></li><?php endforeach; ?></ul>
+  </details>
+</div>
+<?php
+  return (string)ob_get_clean();
+}
+
+/* Copy report. Allow list: plugin names that are public (in the Community Applications feed or Lime Technology's),
+ * their versions, the Chronostasis and Unraid versions, the knowledge base date and finding ids. A finding id that
+ * names a private plugin, a path outside Unraid's own folders, an address or a host is replaced. */
+function cc_share_text(?array $r, string $plugin, string $unraid): string {
+  $ver = fn($v) => preg_match('/^[\w.+\-]{1,40}$/', (string)$v) ? (string)$v : '?';
+  $L = ['Chronostasis plugin check', 'Chronostasis ' . $ver($plugin) . ', Unraid ' . $ver($unraid)];
+  if (!$r || !isset($r['list'])) { $L[] = 'No check has run yet with this version: press Check now first.'; return implode("\n", $L); }
+  $L[] = 'Knowledge base ' . $ver($r['kbUpdated'] ?? '') . ', checked ' . (preg_match('/^\d{4}-\d\d-\d\d/', (string)($r['time'] ?? ''), $m) ? $m[0] : '?');
+  $private = []; $public = [];
+  foreach (($r['list'] ?? []) as $p) {
+    if (!is_array($p) || !is_string($p['name'] ?? null)) continue;
+    if (!empty($p['public']) && preg_match('/^[\w.\-]{1,80}$/', $p['name'])) $public[$p['name']] = $ver($p['version'] ?? '');
+    else $private[] = (string)$p['name'];
+  }
+  $safeKey = function (string $k) use ($private): string {
+    if (!preg_match('~^[A-Za-z0-9._:/()\- ]{1,120}$~', $k) || !cs_safe_text($k)) return '(hidden)';
+    if (preg_match('~/(mnt|boot|root|home)(/|$)~', $k)) return '(hidden)';
+    foreach ($private as $n) if ($n !== '' && stripos($k, $n) !== false) return '(hidden)';
+    return $k;
+  };
+  $L[] = '';
+  $L[] = 'Findings: ' . count($r['findings']);
+  foreach ($r['findings'] as $f) {
+    $s = CC_SEV[$f['severity'] ?? ''][0] ?? 'For reference';
+    $kb = preg_match('/^[a-z0-9.\-]{1,60}$/', (string)($f['kb'] ?? '')) ? (string)$f['kb'] : '';
+    $L[] = "- $s: " . $safeKey((string)($f['shareKey'] ?? '(hidden)')) . ($kb !== '' ? " (knowledge base $kb)" : ' (' . (preg_match('/^[a-z]{1,20}$/', (string)($f['class'] ?? '')) ? $f['class'] : '?') . ')');
+  }
+  $L[] = '';
+  $L[] = 'Plugins: ' . count($public) . ($private ? ', plus ' . count($private) . ' not in Community Applications (not listed)' : '');
+  foreach ($public as $n => $v) $L[] = "- $n $v";
+  return implode("\n", $L);
+}
