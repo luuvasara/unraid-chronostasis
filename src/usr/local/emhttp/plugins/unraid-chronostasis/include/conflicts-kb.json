@@ -7,9 +7,9 @@
    "why": "Unraid 7 ships no python3 for plugins. Whatever provides it is another plugin or a package in /boot/extra, and removing that provider removes the command for every plugin that uses it, at once or at the next boot.",
    "example": "python3 3.12.8 on a server can come from Cache Mover's package, not from a Python plugin.",
    "resolution": [
-    "Note which plugin provides the command (shown above) before removing any plugin.",
-    "If you want a provider that exists for this purpose, install it first, reboot, and check this page again: the provider line must name it.",
-    "Only then remove the side-effect provider."
+    "Note which plugin provides the command (shown above): the plugins listed as users depend on it, and that plugin owns it.",
+    "Removing that plugin removes the command for those users at once or at the next boot; reinstalling it from Apps, Previous Apps brings the command back.",
+    "What stays: the users depend on a shared host command they do not bring themselves; only their authors can make them bring their own."
    ],
    "undo": "Reinstall the removed plugin from Apps, Previous Apps; its package comes back at the next boot.",
    "sources": [
@@ -30,7 +30,7 @@
    "why": "Every program that asks a drive for SMART data or its power state can wake it, unless it asks with a standby guard (smartctl -n standby) or checks the spin state first. Several plugins doing this on their own timers add up.",
    "example": "A dashboard plugin polling every 20 seconds next to a history collector polling every 5 minutes.",
    "resolution": [
-    "Keep the plugin whose view you use; turn off the polling (auto refresh, background SMART) in the others.",
+    "In each plugin's settings, turn off automatic polling (auto refresh, background SMART) where you do not need it; the plugin still reads the drives when you open its page.",
     "Measure: Unraid's Main page shows spin state; a disk that never spins down while idle is the sign."
    ],
    "undo": "Turn the polling back on in the plugin's settings.",
@@ -52,7 +52,6 @@
    "why": "A FUSE layer on /mnt/user sits between every program and Unraid's user shares: Docker, VMs, SMB and the mover see the plugin's daemon first. That is the plugin's purpose, but it widens what a fault in that plugin can affect, and two layers on the same mount point stack.",
    "example": "Unwake mounts its daemon on top of /mnt/user, with Unraid's shfs underneath.",
    "resolution": [
-    "Keep one FUSE layer per mount point.",
     "Read the plugin's own notes on what happens when its daemon stops or updates before you rely on it."
    ],
    "undo": "Disable the plugin's service in its settings; its layer unmounts and /mnt/user is Unraid's shfs again.",
@@ -70,7 +69,7 @@
    "example": "Docker Page Speedup patches DockerClient.php and docker_load, keeps .dpspeedup.orig copies, and rolls back when its check fails.",
    "resolution": [
     "Before an Unraid update: check that each patching plugin supports the new version.",
-    "If two plugins patch one file, keep one.",
+    "If two plugins patch one file, check the page that file belongs to after installing or updating either one: each patches what the other left.",
     "After an update: reload the page the plugin changes; if it misbehaves, remove the plugin, which restores Unraid's file (the plugin's removal step), and reboot if it does not."
    ],
    "undo": "Reinstall the plugin; it patches again.",
@@ -98,8 +97,8 @@
    "example": "Two plugins that each ship their own copy of a shared library.",
    "resolution": [
     "Find out which plugins the packages belong to (shown above).",
-    "Ask the authors whether one can rely on the other's package, or remove one of the plugins.",
-    "Reboot after a removal: packages are installed again at boot, in plugin name order, and the copy in place can change."
+    "Before removing one of them: the other plugin's package keeps the file, but the copy in place can change at the next boot; check the other plugin's page after that reboot.",
+    "What stays: both plugins depend on a file each brings in its own copy; only their authors can change that."
    ],
    "undo": "Reinstall the removed plugin.",
    "sources": [
@@ -206,6 +205,23 @@
     }
    ],
    "fcp": "no"
+  },
+  "sysdir": {
+   "why": "System folders are root-only on Unraid: owned by root, writable by root alone. Programs that check this, sshd first, refuse to work when it is not so.",
+   "example": "/ owned by uid 1000 after a plugin package was installed.",
+   "resolution": [
+    "Set the folder back (chown root:root, chmod 755) or reboot."
+   ],
+   "undo": "None needed.",
+   "sources": [
+    {
+     "ref": "https://github.com/openssh/openssh-portable/blob/V_9_9_P1/misc.c#L2268-L2272",
+     "date": "2026-12-07",
+     "quote": "bad ownership or modes for directory %s"
+    }
+   ],
+   "fcp": "candidate",
+   "fcp_check": "systemDirectoryOwnership"
   }
  },
  "runtimes": {
@@ -244,7 +260,12 @@
    "kb_side": "runtime-side-effect",
    "kb_several": "runtime-several",
    "kb_missing": "runtime-missing",
-   "kb_orphan": "orphan-package"
+   "kb_orphan": "orphan-package",
+   "companions": [
+    "pip3",
+    "pip"
+   ],
+   "kb_split": "runtime-split"
   },
   "perl": {
    "package": "perl",
@@ -399,7 +420,7 @@
    "why": "Both keep folder listings from waking disks, in opposite ways: Cache Directories re-reads every folder over and over so the kernel keeps them, Unwake answers listings from its own copy in RAM. Unwake's author says to turn Cache Directories off when you use Unwake.",
    "example": "Cache Directories' re-reading still runs under Unwake and keeps disks busy for nothing.",
    "resolution": [
-    "Settings, Folder Caching: set Cache Directories to disabled (or remove the plugin).",
+    "Settings, Folder Caching: set Cache Directories to disabled.",
     "Settings, Utilities, Unwake: if it offers to set vfs_cache_pressure back to 100, accept: Cache Directories may have left it low.",
     "Watch spin-ups for a day on the Main page."
    ],
@@ -471,7 +492,7 @@
    "why": "Disk Viewer's author describes it as a replacement for the per-pool tiles Unraid ships, so with both on the Dashboard the same disks appear twice, refreshed by two pollers.",
    "example": "Unraid's Array and Pool tiles plus the Disk Viewer tile.",
    "resolution": [
-    "Keep one view: hide Unraid's tiles on the Dashboard (tile menu), or hide sections in Disk Viewer's settings.",
+    "If you do not need both views: hide Unraid's tiles on the Dashboard (tile menu), or hide sections in Disk Viewer's settings.",
     "Set Disk Viewer's refresh interval to what you need; its default is 20 s for the tile."
    ],
    "undo": "Show the tile again.",
@@ -484,7 +505,12 @@
    ],
    "added": "2026-12-06",
    "recheck": "2027-01-06",
-   "fcp": "no"
+   "fcp": "no",
+   "verified": {
+    "diskviewer": [
+     "2026.10.17"
+    ]
+   }
   },
   {
    "id": "autotweak-tipsandtweaks",
@@ -548,7 +574,15 @@
    ],
    "added": "2026-12-06",
    "recheck": "2027-01-06",
-   "fcp": "no"
+   "fcp": "no",
+   "verified": {
+    "autotweak": [
+     "2026.12.05"
+    ],
+    "tips.and.tweaks": [
+     "2025.03.06"
+    ]
+   }
   },
   {
    "id": "autotweak-tcp-disabled",
@@ -591,7 +625,12 @@
    ],
    "added": "2026-12-06",
    "recheck": "2027-01-06",
-   "fcp": "no"
+   "fcp": "no",
+   "verified": {
+    "autotweak": [
+     "2026.12.05"
+    ]
+   }
   },
   {
    "id": "realtek-r8169-blacklist",
@@ -610,8 +649,8 @@
    "why": "Each of these plugins writes 'blacklist r8169' to /boot/config/modprobe.d/r8169.conf so its own driver gets the card. Their remove steps check each other only partly: removing one while r8127 (or r8126) stays can delete the blacklist the remaining one needs.",
    "example": "Remove r8125 while r8127 stays: r8169.conf is gone and the in-kernel r8169 takes the card at the next boot.",
    "resolution": [
-    "Keep only the driver plugin for the card you have (Tools, System Devices shows the chip).",
-    "After removing one, check that /boot/config/modprobe.d/r8169.conf still says 'blacklist r8169' before you reboot; if not, add the line back (Tools, System Drivers, r8169, or edit the file).",
+    "Before removing any of these plugins: /boot/config/modprobe.d/r8169.conf is shared, and removing one can remove the 'blacklist r8169' line the others need.",
+    "After a removal, check that /boot/config/modprobe.d/r8169.conf still says 'blacklist r8169' before you reboot; if not, add the line back (Tools, System Drivers, r8169, or edit the file).",
     "Fixed upstream once jinlife merges PR #20 (pending on 2026-12-06)."
    ],
    "undo": "Reinstall the removed plugin; it writes the blacklist again.",
@@ -634,7 +673,18 @@
    ],
    "added": "2026-12-06",
    "recheck": "2027-01-06",
-   "fcp": "candidate"
+   "fcp": "candidate",
+   "verified": {
+    "unraid-r8125": [
+     "2026.01.04"
+    ],
+    "unraid-r8127": [
+     "2026.01.04"
+    ],
+    "unraid-r8168": [
+     "2026.01.04"
+    ]
+   }
   },
   {
    "id": "autotweak-r8125-conf",
@@ -678,7 +728,12 @@
    ],
    "added": "2026-12-06",
    "recheck": "2027-01-06",
-   "fcp": "no"
+   "fcp": "no",
+   "verified": {
+    "autotweak": [
+     "2026.12.05"
+    ]
+   }
   },
   {
    "id": "dps-needs-python",
@@ -700,7 +755,8 @@
    "why": "The patch is a python3 script. Without python3 it fails, rolls back, and the log blames 'php -l', so the page is simply not faster.",
    "example": "syslog: 'template cache patch failed php -l, rolled back to stock'.",
    "resolution": [
-    "Install a python3 provider (see the runtime finding for options), then reinstall Docker Page Speedup or reboot."
+    "Docker Page Speedup depends on python3, a shared host command it does not bring. Without it the Docker page stays as fast as stock; nothing else breaks.",
+    "If a plugin that brought python3 was removed, reinstalling it from Apps, Previous Apps brings python3 back; then reinstall Docker Page Speedup or reboot."
    ],
    "undo": "Nothing changed.",
    "sources": [
@@ -712,7 +768,12 @@
    ],
    "added": "2026-12-06",
    "recheck": "2027-01-06",
-   "fcp": "candidate"
+   "fcp": "candidate",
+   "verified": {
+    "docker.page.speedup": [
+     "2026.08.29"
+    ]
+   }
   },
   {
    "id": "simplemover-movertuning",
@@ -732,8 +793,8 @@
    "why": "Community Applications notes that Simple Mover disables Unraid's mover when it is enabled, and that Mover Tuning modifies stock system files. With both, which rules apply to a move is not obvious.",
    "example": "Mover Tuning's age filter set, but Simple Mover moves on its own schedule.",
    "resolution": [
-    "Use one of them; disable or remove the other.",
-    "Check Settings, Scheduler, Mover afterwards."
+    "With Simple Mover enabled, Unraid's mover is off (Community Applications note above), and Mover Tuning changes Unraid's mover. Check Settings, Scheduler, Mover to see which one runs.",
+    "Enable or disable Simple Mover in its own settings; nothing needs to be removed."
    ],
    "undo": "Re-enable the other plugin.",
    "sources": [
@@ -750,7 +811,15 @@
    ],
    "added": "2026-12-06",
    "recheck": "2027-01-06",
-   "fcp": "no"
+   "fcp": "no",
+   "verified": {
+    "simple-mover": [
+     "2025.03.02"
+    ],
+    "ca.mover.tuning": [
+     "2026.11.27"
+    ]
+   }
   },
   {
    "id": "dwpython-iscsi",
@@ -770,7 +839,8 @@
    "why": "Python 3 for UNRAID refuses to install next to iSCSI Target because iSCSI's package carries its own Python, and the two clashed in 2025.",
    "example": "dwpython install stops with a message naming iSCSI.",
    "resolution": [
-    "Keep the one you need; Python 3 for UNRAID is end of support since 2026-11-30 anyway."
+    "Nothing to do while both stay as they are: Python 3 for UNRAID's own check stops its install next to iSCSI Target, and says so.",
+    "What stays: plugins that need python3 depend on a shared host command; the runtime findings show which plugin provides it now."
    ],
    "undo": "Reinstall.",
    "sources": [
@@ -792,7 +862,15 @@
    ],
    "added": "2026-12-06",
    "recheck": "2027-01-06",
-   "fcp": "no"
+   "fcp": "no",
+   "verified": {
+    "dwpython": [
+     "2026.10.16"
+    ],
+    "iSCSIgui": [
+     "2023.03.25a"
+    ]
+   }
   },
   {
    "id": "python-dwpython-eos",
@@ -802,9 +880,9 @@
    "why": "Python 3 for UNRAID reached its end of support on 2026-11-30; its repository is archived. It keeps working while installed, but gets no fixes, and its author plans none for future Unraid versions.",
    "example": "Plugins that use python3 still run; the CA entry shows Deprecated.",
    "resolution": [
-    "Nothing is urgent: leave it installed while it works.",
-    "Plan a replacement before an Unraid upgrade: a provider that is maintained, or plugins that bundle their own Python.",
-    "When you switch: install the new provider, reboot, check the provider line here, then remove Python 3 for UNRAID."
+    "Nothing is urgent: it keeps working while installed.",
+    "What stays: every plugin listed as a user depends on python3, a shared host command this plugin owns, and it gets no fixes now.",
+    "After an Unraid upgrade, check this page: the provider line shows whether python3 is still there."
    ],
    "undo": "Reinstall Python 3 for UNRAID from Previous Apps (it stays installable).",
    "sources": [
@@ -831,8 +909,8 @@
    "why": "The plugin installs the command for itself. Removing it removes the command for every other plugin, without a warning.",
    "example": "Cache Mover installs python3 3.12.8 only if no other python3 is there; on a server with no Python plugin it is then the python3 every plugin uses.",
    "resolution": [
-    "Do not remove that plugin without a replacement provider in place.",
-    "If you want a dedicated provider: install it, reboot, check this page names it, then remove the other plugin if you no longer need it."
+    "Removing that plugin removes the command for the plugins listed as users.",
+    "The cause: those plugins depend on a shared host command they do not bring themselves. Reinstalling the removed plugin from Apps, Previous Apps brings the command back."
    ],
    "undo": "Reinstall the plugin.",
    "sources": [
@@ -849,7 +927,13 @@
    ],
    "added": "2026-12-06",
    "recheck": "2027-01-06",
-   "fcp": "candidate"
+   "fcp": "candidate",
+   "fcp_check": "sharedCommandProvidedByPlugin",
+   "verified": {
+    "cache-mover": [
+     "2025.09.06"
+    ]
+   }
   },
   {
    "id": "runtime-several",
@@ -859,8 +943,8 @@
    "why": "Nothing coordinates who owns /usr/bin/python3. /boot/extra is installed first, then the plugins in name order; the last package installed owns the file until the next boot, and some providers skip installing when another one is there.",
    "example": "Cache Mover skips its python3 when dwpython.plg exists; Python Toolkit leaves a real python3 file alone.",
    "resolution": [
-    "Keep one provider; remove the others' packages by removing the plugin or the /boot/extra file.",
-    "If you keep several, the order shown above is the one that decides."
+    "Nothing to do while it works: the install order shown above decides which copy runs.",
+    "Before removing one of these plugins or files: the next copy in that order takes over at the next boot, and it can be another version."
    ],
    "undo": "Put the package or plugin back.",
    "sources": [
@@ -897,7 +981,9 @@
    "why": "Unraid 7 ships no python3; plugins that need it fail, some without a message.",
    "example": "Fejes Mover Monitor's install aborts silently; Disk Talkers' collector does not start.",
    "resolution": [
-    "Install a provider. Options on 2026-12-06: Python Toolkit (young, one author), NerdTools fork (one author), or the plugin's own bundled runtime if it has one. Check each one's last release and support thread first."
+    "The plugins listed depend on a command they do not bring; the part of each that needs it does not work until it is there.",
+    "If a plugin that brought it was removed recently, reinstalling it from Apps, Previous Apps brings it back.",
+    "What stays: only a plugin's author can make it bring its own; its support thread says what it expects."
    ],
    "undo": "Remove the provider again.",
    "sources": [
@@ -924,7 +1010,8 @@
    ],
    "added": "2026-12-06",
    "recheck": "2027-01-06",
-   "fcp": "candidate"
+   "fcp": "candidate",
+   "fcp_check": "pluginNeedsMissingFile"
   },
   {
    "id": "orphan-package",
@@ -1002,7 +1089,8 @@
    ],
    "added": "2026-12-06",
    "recheck": "2027-06-06",
-   "fcp": "flags"
+   "fcp": "flags",
+   "fcp_check": "blacklistedPluginsInstalled"
   },
   {
    "id": "ca-deprecated",
@@ -1026,7 +1114,8 @@
    ],
    "added": "2026-12-06",
    "recheck": "2027-06-06",
-   "fcp": "flags"
+   "fcp": "flags",
+   "fcp_check": "blacklistedPluginsInstalled"
   },
   {
    "id": "ca-deprecated-nosuccessor",
@@ -1071,7 +1160,8 @@
    ],
    "added": "2026-12-06",
    "recheck": "2027-06-06",
-   "fcp": "flags"
+   "fcp": "flags",
+   "fcp_check": "blacklistedPluginsInstalled"
   },
   {
    "id": "ca-deprecatedmaxver",
@@ -1141,7 +1231,8 @@
    ],
    "added": "2026-12-06",
    "recheck": "2027-06-06",
-   "fcp": "flags"
+   "fcp": "flags",
+   "fcp_check": "pluginNotCompatible"
   },
   {
    "id": "ca-requires",
@@ -1168,7 +1259,8 @@
    ],
    "added": "2026-12-06",
    "recheck": "2027-06-06",
-   "fcp": "candidate"
+   "fcp": "candidate",
+   "fcp_check": "caRequirementMissing"
   },
   {
    "id": "ca-requires-deprecated",
@@ -1196,7 +1288,8 @@
    ],
    "added": "2026-12-06",
    "recheck": "2027-01-06",
-   "fcp": "candidate"
+   "fcp": "candidate",
+   "fcp_check": "caRequirementMissing"
   },
   {
    "id": "ca-comment",
@@ -1365,7 +1458,8 @@
      "quote": "log \"Installing /boot/extra packages\""
     }
    ],
-   "fcp": "no"
+   "fcp": "no",
+   "fcp_check": "extraPackages"
   },
   {
    "id": "plugins-error",
@@ -1392,7 +1486,453 @@
      "quote": "move($plugin_file, \"$boot-error\");"
     }
    ],
-   "fcp": "no"
+   "fcp": "no",
+   "fcp_check": "pluginInstallFailedAtBoot"
+  },
+  {
+   "id": "unraid-file-in-plugin",
+   "class": "files",
+   "severity": "notice",
+   "title": "A plugin's package replaces one of Unraid's own files",
+   "why": "Unraid ships this file in its own system. A plugin package with the same path puts its own copy there while it is installed. Most of Unraid's package records list no files, and removepkg deletes a file that no other installed package lists, so removing the plugin's package deletes the file until the next reboot rebuilds the system from the flash drive.",
+   "example": "Radeon-TOP 2023.02.22 puts an older amdgpu.ids (the list of AMD GPU names that Unraid's libdrm reads) over Unraid's; after the plugin is removed the file is gone until a reboot.",
+   "resolution": [
+    "Nothing to do while the plugin is installed and works.",
+    "After removing the plugin, reboot to get Unraid's file back. Until then a program that reads the file does not find it.",
+    "What stays: the plugin's package carries a file the system already has; only its author can leave it out."
+   ],
+   "undo": "Reinstalling the plugin puts its copy back; a reboot without it puts Unraid's back.",
+   "sources": [
+    {
+     "ref": "https://gitlab.freedesktop.org/mesa/libdrm/-/blob/libdrm-2.4.124/data/meson.build#L20-L25",
+     "date": "2026-12-07",
+     "quote": "'amdgpu.ids',"
+    },
+    {
+     "ref": "https://gitlab.freedesktop.org/mesa/libdrm/-/blob/libdrm-2.4.124/amdgpu/meson.build#L35",
+     "date": "2026-12-07",
+     "quote": "'-DAMDGPU_ASIC_ID_TABLE=\"@0@\"'.format(join_paths(datadir_amdgpu, 'amdgpu.ids')),"
+    },
+    {
+     "ref": "https://github.com/ich777/unraid-radeontop/blob/943897922bf52f32e7d94b84ad256f18b9bef66c/source/compile.sh#L15",
+     "date": "2026-12-07",
+     "quote": "cp /usr/share/libdrm/amdgpu.ids ${DATA_DIR}/radeontop-$LAT_V/usr/share/libdrm/"
+    },
+    {
+     "ref": "https://github.com/rezo552/unraid-ltfs/blob/2c3ad34c06d18a8744b89bded54b4bd839bbb784/packages/unraid-ltfs-2025.01.22.txz",
+     "date": "2026-12-07",
+     "quote": "./usr/lib64/libicuuc.so -> libicuuc.so.72.1"
+    },
+    {
+     "ref": "https://docs.slackware.com/slackbook:package_management",
+     "date": "2026-12-07",
+     "quote": "If that file is included in multiple installed packages, it will be skipped"
+    }
+   ],
+   "verified": {
+    "radeontop": [
+     "2023.02.22"
+    ],
+    "unraid-ltfs": [
+     "2025.01.22"
+    ]
+   },
+   "fcp": "candidate",
+   "fcp_check": "unraidFileFromPlugin",
+   "added": "2026-12-07",
+   "recheck": "2027-01-07"
+  },
+  {
+   "id": "unraid-file-removed",
+   "class": "files",
+   "severity": "warning",
+   "title": "Removing a plugin's package deleted one of Unraid's own files",
+   "why": "The plugin's package listed a file that Unraid ships too. No Unraid package record lists it, so removepkg deleted it with the plugin's package. Unraid rebuilds its system from the flash drive at every boot, which brings the file back.",
+   "example": "amdgpu.ids missing after Radeon-TOP was removed; the libicuuc.so, libicudata.so and libicui18n.so links missing after LTFS was removed.",
+   "resolution": [
+    "Reboot: the file is back afterwards.",
+    "Until then a program that reads the file does not find it."
+   ],
+   "undo": "None needed.",
+   "sources": [
+    {
+     "ref": "https://docs.slackware.com/slackbook:package_management",
+     "date": "2026-12-07",
+     "quote": "If that file is included in multiple installed packages, it will be skipped"
+    },
+    {
+     "ref": "https://github.com/ich777/unraid-radeontop/blob/943897922bf52f32e7d94b84ad256f18b9bef66c/radeontop.plg#L103",
+     "date": "2026-12-07",
+     "quote": "removepkg &name;-&version;"
+    },
+    {
+     "ref": "https://github.com/rezo552/unraid-ltfs/blob/2c3ad34c06d18a8744b89bded54b4bd839bbb784/unraid-ltfs.plg#L101",
+     "date": "2026-12-07",
+     "quote": "removepkg &name;-&version; >/dev/null"
+    }
+   ],
+   "verified": {
+    "radeontop": [
+     "2023.02.22"
+    ],
+    "unraid-ltfs": [
+     "2025.01.22"
+    ]
+   },
+   "fcp": "candidate",
+   "fcp_check": "unraidFileFromPlugin",
+   "added": "2026-12-07",
+   "recheck": "2027-01-07"
+  },
+  {
+   "id": "sysdir-owner-mode",
+   "class": "sysdir",
+   "severity": "warning",
+   "title": "A system folder is not root-only",
+   "why": "sshd refuses key logins when a folder on the way to the keys file is not owned by root or is writable by group or others ('Authentication refused: bad ownership or modes for directory /'); a password login still works where it is allowed. A package whose ./ or usr/ entry has another owner or mode 775 sets /, /usr or /usr/local that way when it is installed on a running server.",
+   "example": "/ owned by uid 1000 after Network Stats 2022.08.25 was installed; SSH key logins were refused until the owner was set back.",
+   "resolution": [
+    "Log in with the password, or use the web terminal (the >_ icon at the top of Unraid's pages), and set each folder listed above back: for example chown root:root / and chmod 755 /.",
+    "A reboot also sets them back: Unraid rebuilds them from the flash drive.",
+    "What stays: the package named above sets them again at its next install or update while the server runs; only its author can change the package."
+   ],
+   "undo": "None needed: root-only is how Unraid sets them.",
+   "sources": [
+    {
+     "ref": "https://github.com/openssh/openssh-portable/blob/V_9_9_P1/misc.c#L2268-L2272",
+     "date": "2026-12-07",
+     "quote": "bad ownership or modes for directory %s"
+    },
+    {
+     "ref": "https://github.com/rezo552/unraid-ltfs/blob/2c3ad34c06d18a8744b89bded54b4bd839bbb784/packages/unraid-ltfs-2025.01.22.txz",
+     "date": "2026-12-07",
+     "quote": "drwxrwxr-x root/root ./"
+    },
+    {
+     "ref": "https://github.com/dorgan/Unraid-networkstats/blob/1de525f2dd1dbd2c1720526d811cae482390380d/archive/networkstats-2022.08.25-x86_64-1.txz",
+     "date": "2026-12-07",
+     "quote": "drwxr-xr-x dorgan/dorgan ./"
+    }
+   ],
+   "fcp": "candidate",
+   "fcp_check": "systemDirectoryOwnership",
+   "added": "2026-12-07",
+   "recheck": "2027-01-07"
+  },
+  {
+   "id": "ltfs-package-modes",
+   "class": "sysdir",
+   "severity": "notice",
+   "title": "LTFS's package sets /, /usr and /usr/local to mode 775 when it is installed",
+   "why": "The directory entries ./, usr/ and usr/local/ of its package have mode 775. Installing or updating the plugin on a running server makes those folders group-writable, and sshd then refuses key logins until the modes are set back or the server reboots.",
+   "example": "After installing LTFS 2025.01.22: / and /usr mode 775, key login refused, password login worked.",
+   "resolution": [
+    "While the folders are root-only (no folder finding on this page), nothing to do.",
+    "After installing or updating LTFS while the server runs, check this page: if the folder finding shows, set the folders back (chmod 755 on each one listed) or reboot.",
+    "What stays: the package itself; only its author can change its modes."
+   ],
+   "undo": "None needed.",
+   "sources": [
+    {
+     "ref": "https://github.com/rezo552/unraid-ltfs/blob/2c3ad34c06d18a8744b89bded54b4bd839bbb784/unraid-ltfs.plg#L52",
+     "date": "2026-12-07",
+     "quote": "<FILE Name=\"/boot/config/plugins/&name;/&name;-&version;.txz\" Run=\"upgradepkg --install-new --reinstall\" Min=\"6.13.0\">"
+    },
+    {
+     "ref": "https://github.com/rezo552/unraid-ltfs/blob/2c3ad34c06d18a8744b89bded54b4bd839bbb784/packages/unraid-ltfs-2025.01.22.txz",
+     "date": "2026-12-07",
+     "quote": "drwxrwxr-x root/root ./"
+    },
+    {
+     "ref": "https://github.com/openssh/openssh-portable/blob/V_9_9_P1/misc.c#L2268-L2272",
+     "date": "2026-12-07",
+     "quote": "bad ownership or modes for directory %s"
+    }
+   ],
+   "fcp": "candidate",
+   "added": "2026-12-07",
+   "recheck": "2027-01-07"
+  },
+  {
+   "id": "networkstats-package-owner",
+   "class": "sysdir",
+   "severity": "notice",
+   "title": "Network Stats' package sets the owner of /, /usr and /usr/local to uid 1000 when it is installed",
+   "why": "The entries of its package, ./ and usr/ included, are owned by the account that packed it (uid 1000). Installing it on a running server makes /, /usr and /usr/local owned by uid 1000, and sshd then refuses key logins until the owner is set back or the server reboots.",
+   "example": "After installing Network Stats 2022.08.25: / owned by uid 1000, key login refused.",
+   "resolution": [
+    "While the folders are owned by root (no folder finding on this page), nothing to do.",
+    "After installing or updating Network Stats while the server runs, check this page: if the folder finding shows, set the owner back (chown root:root on each folder listed) or reboot.",
+    "What stays: the package itself; only its author can change its owner."
+   ],
+   "undo": "None needed.",
+   "sources": [
+    {
+     "ref": "https://github.com/dorgan/Unraid-networkstats/blob/1de525f2dd1dbd2c1720526d811cae482390380d/networkstats.plg#L14",
+     "date": "2026-12-07",
+     "quote": "<!ENTITY plgNAME   \"&name;-&version;-x86_64-1\">"
+    },
+    {
+     "ref": "https://github.com/dorgan/Unraid-networkstats/blob/1de525f2dd1dbd2c1720526d811cae482390380d/archive/networkstats-2022.08.25-x86_64-1.txz",
+     "date": "2026-12-07",
+     "quote": "drwxr-xr-x dorgan/dorgan ./"
+    },
+    {
+     "ref": "https://github.com/openssh/openssh-portable/blob/V_9_9_P1/misc.c#L2268-L2272",
+     "date": "2026-12-07",
+     "quote": "bad ownership or modes for directory %s"
+    }
+   ],
+   "fcp": "candidate",
+   "added": "2026-12-07",
+   "recheck": "2027-01-07"
+  },
+  {
+   "id": "networkstats-dvm",
+   "class": "overlap",
+   "severity": "warning",
+   "title": "Network Stats and Data Volume Monitor are both installed",
+   "when": {
+    "all": [
+     {
+      "plugin": "networkstats"
+     },
+     {
+      "any": [
+       {
+        "plugin": "dvm"
+       },
+       {
+        "plugin": "dwdvm"
+       }
+      ]
+     }
+    ]
+   },
+   "why": "Both run vnstat. Data Volume Monitor refuses to install while Network Stats is installed; Network Stats has no such check, so installing it after Data Volume Monitor works, and its install copies its own vnstat.conf over /etc/vnstat.conf. Plugins install in name order at boot, so at the next boot Data Volume Monitor's check stops its own install and Unraid moves it to plugins-error.",
+   "example": "After a reboot, dvm.plg is in /boot/config/plugins-error; syslog: 'THIS PLUGIN CANNOT INSTALL TOGETHER WITH THE Network Stats PLUGIN'.",
+   "resolution": [
+    "Nothing has changed yet if the server has not rebooted since both were installed; at the next boot Data Volume Monitor will not install. Its settings on the flash drive stay.",
+    "What stays: Data Volume Monitor's own check decides this at every boot, not a setting; both depend on vnstat, a tool each brings in its own version.",
+    "Which plugin you keep is your choice; this page does not recommend one."
+   ],
+   "undo": "None needed.",
+   "sources": [
+    {
+     "ref": "https://github.com/alexphillips-dev/Data-Volume-Monitor/blob/5961c5972052170c8aff42ac8c8219f89a5b4382/plugin/dvm.plg#L139-L142",
+     "date": "2026-12-07",
+     "quote": "echo \"ERROR: THIS PLUGIN CANNOT INSTALL TOGETHER WITH THE Network Stats PLUGIN\""
+    },
+    {
+     "ref": "https://github.com/dorgan/Unraid-networkstats/blob/1de525f2dd1dbd2c1720526d811cae482390380d/networkstats.plg#L194",
+     "date": "2026-12-07",
+     "quote": "cp -f /usr/local/emhttp/plugins/&name;/vnstat.conf /etc/vnstat.conf"
+    },
+    {
+     "ref": "https://github.com/unraid/webgui/blob/6ed056248a1ffa5d99f1bf4339aab43d50bddd68/etc/rc.d/rc.local#L222-L231",
+     "date": "2026-12-07",
+     "quote": "for PLUGIN in $CONFIG/plugins/*.plg; do"
+    }
+   ],
+   "verified": {
+    "networkstats": [
+     "2022.08.25"
+    ],
+    "dvm": [
+     "2026.11.23.03"
+    ]
+   },
+   "fcp": "no",
+   "added": "2026-12-07",
+   "recheck": "2027-01-07"
+  },
+  {
+   "id": "networkstats-dvm-error",
+   "class": "leftover",
+   "severity": "warning",
+   "title": "Data Volume Monitor was not installed at boot because Network Stats is installed",
+   "when": {
+    "all": [
+     {
+      "plugin": "networkstats"
+     },
+     {
+      "any": [
+       {
+        "file": "/boot/config/plugins-error/dvm.plg"
+       },
+       {
+        "file": "/boot/config/plugins-error/dwdvm.plg"
+       }
+      ]
+     }
+    ]
+   },
+   "covers_error": [
+    "dvm.plg",
+    "dwdvm.plg"
+   ],
+   "why": "Data Volume Monitor checks at every install, also at boot, whether Network Stats is installed, and stops if it is. Unraid then moves its .plg to plugins-error: it is gone without having been removed.",
+   "example": "dvm.plg in /boot/config/plugins-error after a reboot with Network Stats installed.",
+   "resolution": [
+    "Its settings on the flash drive are kept.",
+    "What stays: it installs again only on a boot without Network Stats; that is Data Volume Monitor's own check.",
+    "The file in plugins-error can be deleted when you no longer need it."
+   ],
+   "undo": "None needed.",
+   "sources": [
+    {
+     "ref": "https://github.com/alexphillips-dev/Data-Volume-Monitor/blob/5961c5972052170c8aff42ac8c8219f89a5b4382/plugin/dvm.plg#L139-L142",
+     "date": "2026-12-07",
+     "quote": "echo \"ERROR: THIS PLUGIN CANNOT INSTALL TOGETHER WITH THE Network Stats PLUGIN\""
+    },
+    {
+     "ref": "https://github.com/unraid/webgui/blob/6ed056248a1ffa5d99f1bf4339aab43d50bddd68/emhttp/plugins/dynamix.plugin.manager/scripts/plugin#L778-L782",
+     "date": "2026-12-07",
+     "quote": "move($plugin_file, \"$boot-error\");"
+    }
+   ],
+   "verified": {
+    "networkstats": [
+     "2022.08.25"
+    ],
+    "dvm": [
+     "2026.11.23.03"
+    ]
+   },
+   "fcp": "candidate",
+   "fcp_check": "pluginInstallFailedAtBoot",
+   "added": "2026-12-07",
+   "recheck": "2027-01-07"
+  },
+  {
+   "id": "shared-package",
+   "class": "files",
+   "severity": "notice",
+   "title": "Two plugins bring the same package",
+   "why": "Only one copy of a package is installed at a time: upgradepkg keeps one record per package name. Removing the plugin that installed the copy in use runs removepkg on it, and the other plugin's programs lose its files until that plugin installs its own copy again at the next boot.",
+   "example": "SNMP and NUT v3 both bring net-snmp. With SNMP's copy in use, removing SNMP removes libnetsnmp.so.40, and NUT's snmp-ups driver cannot start until a reboot.",
+   "resolution": [
+    "Before removing the plugin named first, note that the other plugin's programs lose this package until the next reboot.",
+    "After such a removal: reboot, or reinstall the other plugin (Plugins page, or Apps, Previous Apps) to put its copy back.",
+    "What stays: both plugins depend on one package that each brings without the other knowing."
+   ],
+   "undo": "Reinstall the removed plugin.",
+   "sources": [
+    {
+     "ref": "https://github.com/kubedzero/unraid-snmp/blob/b673fbbfb5d7d5f47cb738f714b91033d135ffdc/snmp.plg#L303-L314",
+     "date": "2026-12-07",
+     "quote": "removepkg \"$pkg_name\""
+    },
+    {
+     "ref": "https://github.com/andrebrait/NUT-unRAID/blob/b7a94ce74dacb9e93d1e22f24a8e372cd1e73f90/plugin/nut3.plg#L789",
+     "date": "2026-12-07",
+     "quote": "<FILE Name=\"&plgPATH;/net-snmp-5.9.4-x86_64-1.txz\" Min=\"6.13\" Run=\"upgradepkg --install-new\">"
+    },
+    {
+     "ref": "https://github.com/andrebrait/NUT-unRAID/blob/b7a94ce74dacb9e93d1e22f24a8e372cd1e73f90/plugin/nut3.plg#L906-L910",
+     "date": "2026-12-07",
+     "quote": "Net-SNMP in use by another plugin, will not be removed with NUT."
+    },
+    {
+     "ref": "https://docs.slackware.com/slackbook:package_management",
+     "date": "2026-12-07",
+     "quote": "If that file is included in multiple installed packages, it will be skipped"
+    }
+   ],
+   "verified": {
+    "snmp": [
+     "2024.11.01"
+    ],
+    "nut3": [
+     "2026.11.24"
+    ]
+   },
+   "fcp": "candidate",
+   "added": "2026-12-07",
+   "recheck": "2027-01-07"
+  },
+  {
+   "id": "perl-xs-mismatch",
+   "class": "runtime",
+   "severity": "warning",
+   "title": "Perl modules of a plugin's package do not load with this server's perl",
+   "why": "Perl modules with compiled parts load only with the perl version they were built for; perl refuses them otherwise ('Perl API version v5.40.0 of ... does not match v5.44.0'). The plugin's own service can keep working; what uses these modules from perl does not.",
+   "example": "SNMP 2024.11.01 brings NetSNMP modules built for perl 5.40; Unraid 7.4.0 has perl 5.44. snmpd answers, perl scripts that use NetSNMP or SNMP stop with that message.",
+   "resolution": [
+    "Nothing to do if you do not use these modules from perl.",
+    "What stays: the modules in the plugin's package are built for another perl; only a rebuild by its author makes them load. Unraid's perl is part of Unraid and changes with Unraid updates."
+   ],
+   "undo": "None needed.",
+   "sources": [
+    {
+     "ref": "https://github.com/Perl/perl5/blob/v5.40.0/util.c#L5636",
+     "date": "2026-12-07",
+     "quote": "Perl_croak_nocontext(\"Perl API version %s of %\" SVf \" does not match %s\","
+    },
+    {
+     "ref": "https://github.com/kubedzero/unraid-snmp/blob/b673fbbfb5d7d5f47cb738f714b91033d135ffdc/snmp.plg#L19",
+     "date": "2026-12-07",
+     "quote": "<!ENTITY snmppkg       \"net-snmp-5.9.4-x86_64-5.txz\">"
+    },
+    {
+     "ref": "https://github.com/kubedzero/unraid-snmp/blob/b673fbbfb5d7d5f47cb738f714b91033d135ffdc/snmp.plg#L25",
+     "date": "2026-12-07",
+     "quote": "<!ENTITY perlpkg       \"perl-5.40.0-x86_64-2.txz\">"
+    }
+   ],
+   "verified": {
+    "snmp": [
+     "2024.11.01"
+    ]
+   },
+   "fcp": "candidate",
+   "fcp_check": "perlModulesForOtherPerl",
+   "added": "2026-12-07",
+   "recheck": "2027-01-07"
+  },
+  {
+   "id": "runtime-split",
+   "class": "runtime",
+   "severity": "warning",
+   "title": "pip installs modules for another python3 than the one that runs",
+   "why": "pip and pip3 install modules for the Python they belong to. When they come from one plugin and python3 from another, pip install succeeds but python3 cannot import what it installed.",
+   "example": "Cache Mover's python3 3.12.8 next to Python Toolkit's pip (Python 3.13): pip install humanize works, then python3 -c 'import humanize' fails with ModuleNotFoundError.",
+   "resolution": [
+    "Run scripts that need pip-installed modules with the Python that pip belongs to (named above; for Python Toolkit, the instance's own command, for example python3.13).",
+    "To install for the python3 that runs instead, use python3 -m pip, if python3 -m pip --version answers.",
+    "What stays: python3 is a shared host command that another plugin owns; which plugin's python3 runs depends on the install order at boot (plugins install in name order)."
+   ],
+   "undo": "None needed.",
+   "sources": [
+    {
+     "ref": "https://github.com/Kurotaku-sama/unraid.python.toolkit/blob/f5e4277a2945542fccb0496c1c1089bd779d2f6a/source/php/helper_commands.php#L527-L536",
+     "date": "2026-12-07",
+     "quote": "$lines[] = \"exec {$bin_dir}/python3 -m pip \\\"\\$@\\\"\";"
+    },
+    {
+     "ref": "https://github.com/alturismo/unraid-cache-mover/blob/a146978ac368a8ec118eba3f5ce237a4d7e76ea3/cache-mover.plg#L217-L241",
+     "date": "2026-12-07",
+     "quote": "install python only if not installed by other plugin or /boot/extra or already installed"
+    },
+    {
+     "ref": "https://github.com/unraid/webgui/blob/6ed056248a1ffa5d99f1bf4339aab43d50bddd68/etc/rc.d/rc.local#L222-L231",
+     "date": "2026-12-07",
+     "quote": "for PLUGIN in $CONFIG/plugins/*.plg; do"
+    }
+   ],
+   "verified": {
+    "python.toolkit": [
+     "2026.12.01"
+    ],
+    "cache-mover": [
+     "2025.09.06"
+    ]
+   },
+   "fcp": "candidate",
+   "fcp_check": "pipPython3Mismatch",
+   "added": "2026-12-07",
+   "recheck": "2027-01-07"
   }
  ],
  "stock": {
@@ -2626,5 +3166,50 @@
   "unassigned.devices",
   "unraid.patch"
  ],
- "official_plugins_source": "Community Applications feed (https://raw.githubusercontent.com/Squidly271/AppFeed/master/applicationFeed.json) of 2026-12-04: plugins with Author 'Limetech' or 'Lime Technology'"
+ "official_plugins_source": "Community Applications feed (https://raw.githubusercontent.com/Squidly271/AppFeed/master/applicationFeed.json) of 2026-12-04: plugins with Author 'Limetech' or 'Lime Technology'",
+ "unraid_files": [
+  {
+   "paths": [
+    "/usr/share/libdrm/amdgpu.ids"
+   ],
+   "what": "the AMD GPU names Unraid's libdrm reads",
+   "kb": "unraid-file-in-plugin",
+   "kb_gone": "unraid-file-removed"
+  },
+  {
+   "paths": [
+    "/usr/lib64/libicuuc.so",
+    "/usr/lib64/libicudata.so",
+    "/usr/lib64/libicui18n.so"
+   ],
+   "what": "a link to Unraid's ICU library",
+   "kb": "unraid-file-in-plugin",
+   "kb_gone": "unraid-file-removed"
+  }
+ ],
+ "root_dirs_packages": [
+  {
+   "package": "unraid-ltfs",
+   "seen": [
+    "2025.01.22"
+   ],
+   "what": "directory entries ./, usr/ and usr/local/ with mode 775",
+   "dirs": "/, /usr and /usr/local to mode 775",
+   "kb": "ltfs-package-modes"
+  },
+  {
+   "package": "networkstats",
+   "seen": [
+    "2022.08.25-1"
+   ],
+   "what": "entries owned by uid 1000, ./ and usr/ included",
+   "dirs": "the owner of /, /usr and /usr/local to uid 1000",
+   "kb": "networkstats-package-owner"
+  }
+ ],
+ "shared_packages": {
+  "net-snmp": {
+   "note": "NUT's snmp-ups driver needs libnetsnmp.so.40 from net-snmp (seen with SNMP 2024.11.01 and NUT v3 2026.11.24)"
+  }
+ }
 }

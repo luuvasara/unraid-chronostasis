@@ -2,12 +2,12 @@
 <!DOCTYPE PLUGIN [
   <!ENTITY name      "unraid-chronostasis">
   <!ENTITY author    "Chronostasis project">
-  <!ENTITY version   "2026.12.07a">
+  <!ENTITY version   "2026.12.07b">
   <!ENTITY gitURL    "https://raw.githubusercontent.com/luuvasara/unraid-chronostasis/main">
   <!ENTITY pluginURL "&gitURL;/&name;.plg">
   <!ENTITY pkg       "&name;-&version;-x86_64-1.txz">
   <!ENTITY pkgURL    "&gitURL;/packages/&pkg;">
-  <!ENTITY md5       "5e92d7315855a9505ef89a4c5723f04b">
+  <!ENTITY md5       "5ada26b3b7f90329f21b89e3600fe48e">
 ]>
 <!-- Compares saved Docker templates with Community Applications and helps upgrade them through Unraid's form.
      Bump &version; on EVERY change (YYYY.MM.DD plus an optional letter); build.sh fills in &md5; and makes CHANGELOG.md from <CHANGES>, the one place to write the changes.
@@ -16,6 +16,14 @@
         launch="Settings/Chronostasis" pluginURL="&pluginURL;" support="https://github.com/luuvasara/unraid-chronostasis/issues">
 
 <CHANGES>
+###2026.12.07b
+- Plugins tab, new checks: a plugin's package that replaces one of Unraid's own files (Radeon-TOP's amdgpu.ids, LTFS's ICU links), and such a file missing after the package was removed. Unraid lists no owner for most of its files, so removing the package deletes the file until a reboot.
+- System folders such as / and /usr that are not owned by root or are writable by group or others, which makes sshd refuse key logins, and plugin packages known to set them so when installed (LTFS 2025.01.22, Network Stats 2022.08.25).
+- A package two plugins bring, where removing the plugin of the copy in use takes it from the other one until a reboot (net-snmp of SNMP and NUT v3), and Network Stats next to Data Volume Monitor, which stops Data Volume Monitor's install at the next boot.
+- Perl modules in a plugin's package built for another perl than the server's, which perl refuses to load (SNMP's NetSNMP modules on Unraid 7.4.0), and pip or pip3 that install for another python3 than the one that runs (Python Toolkit's pip next to Cache Mover's python3).
+- A check that Fix Common Problems runs itself is not repeated: the page gives it one line that points to Fix Common Problems' results. Without Fix Common Problems, or with a version that lacks the check, the finding is shown here and says so.
+- Findings about a known plugin say which plugin version they were seen in. A newer installed version still gets the finding, marked as not yet checked in that version.
+- What to do names the cause, such as a command or package that one plugin owns and others depend on, and the step on Unraid's own pages, instead of pointing to another plugin.
 ###2026.12.07a
 - New Plugins tab: looks for plugins that get in each other's way, or in Unraid's. It runs only when you use its Check now button, changes nothing and wakes no disk: it reads plugin files, package records, settings under /boot/config, /proc and /sys, and opens nothing under /mnt or /dev.
 - It looks at: commands one plugin brings and others use (python3, perl, node), what Community Applications says about each plugin, known pairs that should not run together, Unraid files changed by plugins, two plugins on one setting, driver settings, schedules at the same minute, flash writes, two plugins on one port, leftovers, and how many plugins poll drives.

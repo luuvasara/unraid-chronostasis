@@ -17,6 +17,8 @@ final class CcScan
   private array $kb;
   private array $findings = [];
   private array $notes = [];
+  private array $pointers = [];     // Fix Common Problems check => findings it covers on this server
+  private ?array $fcpCache = null;
   private ?array $records = null;   // pkgtools package records
   private ?array $plugins = null;   // installed plugins
   private ?array $code = null;      // plugin name => [[file, lineNo, text], ...] (bounded)
@@ -138,7 +140,9 @@ final class CcScan
     $this->records = [];
     foreach ($this->glob('/var/lib/pkgtools/packages/*') as $f) {
       $full = basename($f);
-      if (!preg_match('/^(.+)-([^-]+)-([^-]+)-([^-]+)$/', $full, $s)) continue;
+      // name-version-arch-build; a package packed without arch and build (radeontop-2023.02.22,
+      // unraid-ltfs-2025.01.22, seen on a 7.4.0 test server) keeps its name and version, with no build
+      if (!preg_match('/^(.+)-([^-]+)-([^-]+)-([^-]+)$/', $full, $s) && !preg_match('/^(.+)-([0-9][^-]*)()()$/', $full, $s)) continue;
       $loc = ''; $files = []; $in = false;
       foreach ($this->lines($f) as $l) {
         if (strpos($l, 'PACKAGE LOCATION:') === 0) $loc = trim(substr($l, 17));
@@ -392,11 +396,56 @@ final class CcScan
   private function add(string $class, string $severity, string $key, string $title, array $facts, ?string $kbId = null, array $extra = []): void
   {
     $kb = $kbId ? ($this->kbEntry($kbId) ?? []) : ($this->kb['classes'][$class] ?? []);
+    // Fix Common Problems first: when the installed FCP has the check that covers this finding (its function is in
+    // FCP's own code), the page gives a one-line pointer to FCP's result instead of a second copy of the finding
+    $check = (string)($kb['fcp_check'] ?? '');   // $kb is the class text only when the finding has no entry of its own
+    if ($check !== '') {
+      $fcp = $this->fcp();
+      if (in_array($check, $fcp['checks'], true)) {
+        $this->pointers[$check] ??= ['check' => $check, 'fcp' => $fcp['version'], 'titles' => [], 'covers' => []];
+        array_push($this->pointers[$check]['covers'], ...(array)($kb['covers_error'] ?? []));
+        if (count($this->pointers[$check]['titles']) < 5) $this->pointers[$check]['titles'][] = $title;
+        return;
+      }
+      $facts[] = $fcp['installed'] ? "Fix Common Problems {$fcp['version']} does not check this yet (no $check in its scan list)" : 'Fix Common Problems is not installed; it does not check this';
+      $extra['fcpMissing'] = $check;
+    }
+    // the plugin versions the knowledge base entry was seen in: an installed version that is newer still gets the
+    // finding, marked as not yet checked (Unraid compares plugin versions as strings, plugin script:645, 763)
+    $unverified = false;
+    foreach ((array)($kb['verified'] ?? []) as $plg => $vers) {
+      // only for a plugin this finding names (an entry can list several plugins, a finding is about some of them)
+      if (!$this->installed((string)$plg) || !is_array($vers) || !$vers || !preg_match('/(^|[\s(])' . preg_quote((string)$plg, '/') . '([\s.,;:)]|$)/', $title . ' ' . implode(' ', $facts))) continue;
+      $have = $this->plugins()[$plg]['version'];
+      usort($vers, 'strcmp'); $top = (string)end($vers);
+      if ($have === '' || in_array($have, $vers, true)) continue;
+      if (strcmp($have, $top) > 0) { $facts[] = "$plg: seen in $top; not yet checked in $have, so it may be fixed"; $unverified = true; }
+      else $facts[] = "$plg: seen in " . implode(', ', $vers) . "; this server has $have";
+    }
+    if ($unverified) $extra['unverified'] = true;
     $this->findings[] = [
       'class' => $class, 'severity' => $severity, 'key' => $key, 'title' => $title, 'facts' => array_values($facts),
       'kb' => $kbId, 'why' => $kb['why'] ?? '', 'example' => $kb['example'] ?? '', 'resolution' => $kb['resolution'] ?? [],
       'undo' => $kb['undo'] ?? '', 'sources' => $kb['sources'] ?? [], 'fcp' => $kb['fcp'] ?? '',
     ] + $extra;
+  }
+
+  /* The checks the installed Fix Common Problems runs: a function in include/tests.php whose name is also in the
+   * list of scripts/scan.php, on a line that is not commented out (FCP main 8427246 keeps "extraPackages" defined
+   * but commented out there, scan.php:162, so it does not run). Read as text, never run. */
+  public function fcp(): array
+  {
+    if ($this->fcpCache !== null) return $this->fcpCache;
+    $p = $this->plugins()['fix.common.problems'] ?? null;
+    $checks = [];
+    $base = '/usr/local/emhttp/plugins/fix.common.problems';
+    if ($p && preg_match_all('/^\s*function\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(/m', (string)$this->read("$base/include/tests.php", 4 << 20), $m)) {
+      $listed = [];
+      foreach ($this->lines("$base/scripts/scan.php") as $l)
+        if (!preg_match('#^\s*(//|\#|\*)#', $l) && preg_match_all('/["\']([A-Za-z_][A-Za-z0-9_]*)["\']/', $l, $x)) foreach ($x[1] as $n) $listed[$n] = true;
+      $checks = array_values(array_filter(array_unique($m[1]), fn($n) => isset($listed[$n])));
+    }
+    return $this->fcpCache = ['installed' => (bool)$p, 'version' => $p['version'] ?? '', 'checks' => $checks];
   }
 
   private function kbEntry(string $id): ?array
@@ -408,7 +457,7 @@ final class CcScan
   public function run(?array $only = null): array
   {
     $all = ['runtimes', 'feedStatus', 'rules', 'smartPollers', 'fuseLayers', 'webguiPatchers', 'fileCollisions',
-            'modprobe', 'tweaks', 'cron', 'flashWriters', 'leftovers', 'ports'];
+            'unraidFiles', 'systemDirs', 'sharedPackages', 'perlModules', 'modprobe', 'tweaks', 'cron', 'flashWriters', 'leftovers', 'ports'];
     foreach ($all as $d) if ($only === null || in_array($d, $only, true)) {
       try { $this->$d(); } catch (Throwable $e) { $this->notes[] = "$d stopped: " . $e->getMessage(); }
     }
@@ -423,7 +472,7 @@ final class CcScan
     foreach ($this->kb['entries'] ?? [] as $e) if (($e['recheck'] ?? '9999') < date('Y-m-d', $this->now)) $kbOld[] = $e['id'];
     return ['schema' => 1, 'time' => date('c', $this->now), 'unraid' => $this->unraidVersion(),
       'plugins' => count($this->plugins()), 'kbUpdated' => $this->kb['updated'] ?? '', 'kbDue' => $kbOld,
-      'findings' => $this->findings, 'notes' => $this->notes, 'list' => $this->pluginList()];
+      'findings' => $this->findings, 'notes' => $this->notes, 'list' => $this->pluginList(), 'fcpPointers' => array_values($this->pointers)];
   }
 
   /* Plugin names anyone can look up: the .plg file names in the Community Applications feed and Lime Technology's. */
@@ -437,7 +486,7 @@ final class CcScan
 
   public static function shareKey(string $key, array $pub): string
   {
-    if (preg_match('/^(orphan|dup|files|replaced)-/', $key, $m)) return "$m[1]-(package)";
+    if (preg_match('/^(orphan|dup|files|replaced|unraidfile-gone|unraidfile|rootpkg|perlxs|sharedpkg)-/', $key, $m)) return "$m[1]-(package)";
     if (preg_match('/^err-(.+)\.plg$/', $key, $m)) return isset($pub[$m[1]]) ? $key : 'err-(private plugin)';
     if (preg_match('/^flash-(.+)$/', $key, $m)) return isset($pub[$m[1]]) ? $key : 'flash-(private plugin)';
     return $key;
@@ -508,6 +557,18 @@ final class CcScan
         continue;
       }
       if (!$prov) continue;
+      // the commands that belong with it (pip3, pip for python3) from another interpreter: pip then installs
+      // modules this python3 cannot import (Python Toolkit's pip wrapper runs its own instance: helper_commands.php:527-536 at f5e4277)
+      $split = [];
+      foreach ($info['companions'] ?? [] as $c) {
+        $pc = $this->provider($c);
+        if (!$pc) continue;
+        $a = $this->interpreter($prov, $cmd); $b = $this->interpreter($pc, $cmd);
+        if ($a !== '' && $b !== '' && $a !== $b) $split[] = "$c is {$pc['path']}" . ($pc['resolved'] !== $pc['path'] ? " ({$pc['resolved']})" : '') . ', from ' . $this->whoText($pc) . ', and runs ' . self::interpText($b) . ', not ' . self::interpText($a);
+      }
+      $names = array_map(fn($x) => strtok($x, ' '), $split);
+      if ($split) $this->add('runtime', 'warning', "$cmd-split", implode(' and ', $names) . ' install' . (count($names) > 1 ? '' : 's') . " modules for another $cmd than the one that runs",
+        array_merge(array_slice($facts, 0, 1), $split), $info['kb_split'] ?? null);
       if ($eos) $this->add('runtime', 'warning', "$cmd-eos", "$cmd comes from {$prov['plugin']}, which reached its end of support on {$eos['date']}", array_merge($facts, ["end of support: {$eos['source']}"]), $info['kb_eos'] ?? null);
       if ($prov['kind'] === 'orphan') $this->add('runtime', 'warning', "$cmd-orphan", "$cmd comes from a folder no installed plugin owns", $facts, $info['kb_orphan'] ?? null);
       if ($prov['kind'] === 'plugin' && !in_array($prov['plugin'], $info['providers_plugins'] ?? [], true) && $cons)
@@ -520,6 +581,26 @@ final class CcScan
           $prov ? ['running now: ' . $this->whoText($prov)] : []), $info['kb_several'] ?? null);
       }
     }
+  }
+
+  /* Which interpreter a command runs: "toolkit:<instance>" for a Python Toolkit wrapper (its marker line,
+   * helper_commands.php:514 at f5e4277), else the resolved file of the interpreter itself, or of a script's #! line
+   * (#!/usr/bin/python3.12, #!/usr/bin/env python3). '' when it cannot be told. */
+  private function interpreter(array $prov, string $runtime): string
+  {
+    if (preg_match('/^wrapper of instance ([a-f0-9]{8})$/', (string)($prov['pkg'] ?? ''), $m)) return "toolkit:$m[1]";
+    $base = basename($prov['resolved']);
+    if (preg_match('/^' . preg_quote($runtime, '/') . '(\.[0-9]+)*$/', $base)) return 'file:' . $prov['resolved'];
+    $head = (string)@file_get_contents($this->p($prov['resolved']), false, null, 0, 256);
+    if (!preg_match('/^#!\s*(\S+)(?:\s+(\S+))?/', $head, $m)) return '';
+    if (basename($m[1]) === 'env' && !empty($m[2])) { $p = $this->provider($m[2]); return $p ? 'file:' . $p['resolved'] : ''; }
+    if (!preg_match('/^' . preg_quote($runtime, '/') . '(\.[0-9]+)*$/', basename($m[1]))) return '';
+    return 'file:' . $this->resolve($m[1]);
+  }
+
+  private static function interpText(string $i): string
+  {
+    return strpos($i, 'toolkit:') === 0 ? 'Python Toolkit instance ' . substr($i, 8) : substr($i, 5);
   }
 
   private function whoText(array $p): string
@@ -879,6 +960,168 @@ final class CcScan
     }
   }
 
+  /* ---------- 7b. Unraid's own files in plugin packages, folder owners and modes, shared packages, perl modules ---------- */
+
+  /* Files a package lists, with the links its doinst.sh makes (makepkg turns links into "( cd usr/lib64 ; ln -sf
+   * libicuuc.so.72.1 libicuuc.so )" lines; a link packed as a link is in the file list itself). */
+  private function packageFiles(string $full, array $rec, string $scripts = '/var/lib/pkgtools/scripts'): array
+  {
+    $files = $rec['files'];
+    $s = $this->read("$scripts/$full");
+    if ($s !== null && preg_match_all('#\(\s*cd\s+([^ ;)]+)\s*;\s*[^)]*?ln -sf\s+\S+\s+(\S+?)\s*\)#', $s, $m, PREG_SET_ORDER))
+      foreach ($m as $x) $files[] = '/' . trim($x[1], '/') . '/' . $x[2];
+    return $files;
+  }
+
+  /* A package record read from any folder (packages/ or removed_packages/): its file list. */
+  private function recordFiles(string $path): array
+  {
+    $files = []; $in = false;
+    foreach ($this->lines($path) as $l) {
+      if ($l === 'FILE LIST:') $in = true;
+      elseif ($in && $l !== '' && $l !== './' && substr($l, -1) !== '/' && strpos($l, 'install/') !== 0) $files[] = '/' . $l;
+    }
+    return $files;
+  }
+
+  /* Files Unraid ships that plugin packages are known to carry (knowledge base 'unraid_files'). Unraid's own package
+   * records mostly list no files, so removepkg of the plugin's package deletes the file: nothing else claims it. */
+  private function unraidFiles(): void
+  {
+    $known = [];
+    foreach ($this->kb['unraid_files'] ?? [] as $u) foreach ((array)($u['paths'] ?? []) as $p) $known[$p] = $u;
+    if (!$known) return;
+    $listed = [];   // path => [package, ...] of installed packages that are not Unraid's own
+    foreach ($this->records() as $full => $r) {
+      $o = $this->origin($r['location']);
+      foreach (array_intersect($this->packageFiles($full, $r), array_keys($known)) as $f) {
+        if ($o['kind'] === 'base') { $listed[$f]['base'] = true; continue; }
+        $listed[$f]['pkg'][$full] = $o;
+      }
+    }
+    $by = [];   // package => [files]
+    foreach ($listed as $f => $x) if (!empty($x['pkg']) && empty($x['base'])) foreach ($x['pkg'] as $full => $o) $by[$full][] = $f;
+    foreach ($by as $full => $files) {
+      $o = $this->origin($this->records()[$full]['location']);
+      $what = array_map(fn($f) => "$f (" . ($known[$f]['what'] ?? 'a file Unraid ships') . ')' . (is_link($this->p($f)) ? ', now a link to ' . readlink($this->p($f)) : (file_exists($this->p($f)) ? ', now the package\'s copy' : ', missing now')), $files);
+      $this->add('files', 'notice', "unraidfile-$full", "A plugin's package replaces " . (count($files) > 1 ? count($files) : 'one') . " of Unraid's own files",
+        array_merge(["package $full, from " . $this->whoText($o + ['pkg' => ''])], $what, ['no Unraid package record lists ' . (count($files) > 1 ? 'these files' : 'this file') . ', so removing the package deletes ' . (count($files) > 1 ? 'them' : 'it') . ' until the next reboot']),
+        $known[$files[0]]['kb'] ?? 'unraid-file-in-plugin');
+    }
+    // gone now, and a removed package listed it: removepkg took Unraid's file with it
+    $gone = array_filter(array_keys($known), fn($f) => !file_exists($this->p($f)) && !is_link($this->p($f)) && !isset($listed[$f]['pkg']));
+    if (!$gone) return;
+    foreach ($this->glob('/var/lib/pkgtools/removed_packages/*') as $rf) {
+      $name = basename($rf);
+      if (strpos($name, '-upgraded-') !== false) continue;
+      $scriptDir = '/var/lib/pkgtools/removed_scripts';
+      $base = preg_replace('/-removed-.*$/', '', $name);
+      $hit = array_values(array_intersect($gone, $this->packageFiles($name, ['files' => $this->recordFiles($rf)], $scriptDir)));
+      if (!$hit) continue;
+      $gone = array_diff($gone, $hit);
+      $this->add('files', 'warning', "unraidfile-gone-$base", "Removing a plugin's package deleted " . (count($hit) > 1 ? count($hit) : 'one') . " of Unraid's own files",
+        array_merge(array_map(fn($f) => "$f (" . ($known[$f]['what'] ?? 'a file Unraid ships') . ') is missing now', $hit), ["the removed package $base listed it (/var/lib/pkgtools/removed_packages/$name)", 'Unraid puts it back at the next reboot']),
+        $known[$hit[0]]['kb_gone'] ?? 'unraid-file-removed');
+    }
+  }
+
+  /* Owner and mode of the system folders. sshd refuses key logins when a folder on the way to the keys file is not
+   * owned by root or is writable by group or others (OpenSSH misc.c safe_path); a package whose ./ or usr/ entry has
+   * another owner or mode 775 sets / or /usr that way when it is installed on a running server. */
+  const SYSTEM_DIRS = ['/', '/usr', '/usr/local', '/usr/local/bin', '/usr/bin', '/usr/sbin', '/usr/lib64', '/etc', '/root'];
+  private function systemDirs(): void
+  {
+    $bad = [];
+    foreach (self::SYSTEM_DIRS as $d) {
+      $f = $this->p($d);
+      if (!is_dir($f) || is_link($f)) continue;
+      $st = @stat($f);
+      if (!$st) continue;
+      $why = [];
+      if ($st['uid'] !== 0) $why[] = "owned by uid {$st['uid']}";
+      if ($st['mode'] & 0022) $why[] = sprintf('mode %o (writable by %s)', $st['mode'] & 0777, ($st['mode'] & 0020 ? 'group' : '') . (($st['mode'] & 0022) === 0022 ? ' and ' : '') . ($st['mode'] & 0002 ? 'others' : ''));
+      if ($why) $bad[] = "$d: " . implode(', ', $why);
+    }
+    // packages known to do this (knowledge base 'root_dirs_packages'), installed now
+    $known = [];
+    foreach ($this->kb['root_dirs_packages'] ?? [] as $k)
+      foreach ($this->records() as $full => $r) {
+        if ($r['name'] !== ($k['package'] ?? '')) continue;
+        $vb = $r['version'] . ($r['build'] !== '' ? "-{$r['build']}" : '');
+        $seen = (array)($k['seen'] ?? []);
+        if (!$seen) continue;
+        usort($seen, 'strcmp');
+        $top = (string)end($seen);
+        if (strcmp($vb, $top) < 0 && !in_array($vb, $seen, true)) continue;   // older than every version seen: not judged
+        $note = in_array($vb, $seen, true) ? "seen in $vb" : "seen in $top; not yet checked in $vb, so it may be fixed";
+        $known[] = ['full' => $full, 'k' => $k, 'note' => $note, 'unverified' => !in_array($vb, $seen, true), 'o' => $this->origin($r['location'])];
+      }
+    if ($bad)
+      $this->add('sysdir', 'warning', 'sysdir-owner-mode', count($bad) > 1 ? count($bad) . ' system folders are not root-only' : 'A system folder is not root-only',
+        array_merge($bad, array_map(fn($x) => "installed package {$x['full']} ({$x['k']['what']}; {$x['note']}), from " . $this->whoText($x['o'] + ['pkg' => '']), $known),
+          $known ? [] : ['no installed package is known to cause this; a package installed by hand, or a change by hand, can']), 'sysdir-owner-mode');
+    foreach ($known as $x)
+      $this->add('sysdir', 'notice', "rootpkg-{$x['full']}", "The package of {$x['o']['who']} sets " . $x['k']['dirs'] . ' when it is installed', array_merge(
+        ["package {$x['full']}: {$x['k']['what']} ({$x['note']})", $bad ? 'the folders are changed now (finding above)' : 'the folders are as Unraid sets them now (root, 755): an install, update or reinstall of the plugin while the server runs changes them again; a reboot puts them back']),
+        $x['k']['kb'] ?? null, $x['unverified'] ? ['unverified' => true] : []);
+  }
+
+  /* A package that two installed plugins bring: the one in use belongs to plugin A, plugin B keeps its own copy of
+   * the same package in its folder. Removing A runs removepkg on the package B also needs, and B lacks it until B is
+   * installed again (next boot). The commands of the knowledge base 'runtimes' have their own check above. */
+  private function sharedPackages(): void
+  {
+    $skip = array_map(fn($r) => $r['package'] ?? '', $this->kb['runtimes'] ?? []);
+    $notes = $this->kb['shared_packages'] ?? [];
+    $copies = [];   // package name => plugin => file
+    foreach (array_merge($this->glob('/boot/config/plugins/*/*.t?z'), $this->glob('/boot/config/plugins/*/*/*.t?z')) as $f) {
+      if (!preg_match('/^(.+)-([^-]+)-([^-]+)-([^-]+)\.t[gx]z$/', basename($f), $m)) continue;
+      $o = $this->origin($f);
+      if ($o['kind'] === 'plugin') $copies[$m[1]][$o['plugin']] = $f;
+    }
+    foreach ($this->records() as $full => $r) {
+      if (in_array($r['name'], $skip, true)) continue;
+      $o = $this->origin($r['location']);
+      if ($o['kind'] !== 'plugin') continue;
+      $others = array_diff_key($copies[$r['name']] ?? [], [$o['plugin'] => true]);
+      if (!$others) continue;
+      $facts = ["{$r['name']} in use: $full, installed from {$o['plugin']}'s folder ({$r['location']})"];
+      foreach ($others as $n => $file) $facts[] = "$n brings its own copy: $file";
+      $facts[] = "removing {$o['plugin']} removes $full; " . implode(' and ', array_keys($others)) . ' then lack' . (count($others) > 1 ? '' : 's') . ' it until the next reboot';
+      if (isset($notes[$r['name']]['note'])) $facts[] = (string)$notes[$r['name']]['note'];
+      $this->add('files', 'notice', "sharedpkg-{$r['name']}", "{$r['name']} comes from {$o['plugin']}; " . implode(' and ', array_keys($others)) . ' also bring' . (count($others) > 1 ? '' : 's') . ' it',
+        $facts, $notes[$r['name']]['kb'] ?? 'shared-package');
+    }
+  }
+
+  /* Perl modules with compiled parts (auto/.../*.so) in a plugin's package, built for another perl than the one
+   * installed: perl refuses to load them ("Perl API version v5.40.0 of ... does not match v5.44.0", perl util.c
+   * Perl_xs_handshake). The .so names the perl API it was built for as a "v5.NN.N" string. Read only: nothing runs. */
+  const MAX_SO = 8 << 20;
+  private function perlModules(): void
+  {
+    $perl = '';
+    foreach ($this->records() as $r) if ($r['name'] === 'perl') $perl = $r['version'];
+    if (!preg_match('/^5\.(\d+)/', $perl, $pm)) return;
+    foreach ($this->records() as $full => $r) {
+      if ($r['name'] === 'perl') continue;
+      $o = $this->origin($r['location']);
+      if ($o['kind'] === 'base') continue;
+      $so = array_values(array_filter($r['files'], fn($f) => preg_match('#/perl5/.*/auto/.+\.so$#', $f)));
+      if (!$so) continue;
+      $bad = [];
+      foreach (array_slice($so, 0, 40) as $f) {
+        $t = $this->read($f, self::MAX_SO);
+        if ($t === null || !preg_match('/\x00v5\.(\d+)\.(\d+)\x00/', $t, $m)) continue;
+        if ((int)$m[1] !== (int)$pm[1]) $bad[] = preg_replace('#^.*/auto/#', '', $f) . " (built for perl 5.$m[1])";
+      }
+      if (!$bad) continue;
+      $this->add('runtime', 'warning', "perlxs-$full", count($bad) . " perl module" . (count($bad) > 1 ? 's' : '') . " of a plugin's package do not load with this server's perl $perl",
+        array_merge(["package $full, from " . $this->whoText($o + ['pkg' => ''])], array_slice($bad, 0, 8), count($bad) > 8 ? [(count($bad) - 8) . ' more'] : [], ["installed perl: $perl (its package record)"]),
+        'perl-xs-mismatch');
+    }
+  }
+
   /* ---------- 8. kernel module blacklists and options on the flash drive ---------- */
 
   private function modprobe(): void
@@ -1058,8 +1301,12 @@ final class CcScan
     foreach ($this->records() as $full => $r)
       if ($this->origin($r['location'])['kind'] === 'orphan')
         $this->add('leftover', 'warning', "orphan-$full", "Package $full comes from the folder of a plugin that is not installed", ["PACKAGE LOCATION: {$r['location']}"], 'orphan-package');
+    // a plugins-error file a knowledge base finding already explains (covers_error) is not listed twice
+    $covered = [];
+    foreach ($this->findings as $x) foreach ((array)(($this->kbEntry((string)$x['kb']) ?? [])['covers_error'] ?? []) as $c) $covered[$c] = true;
+    foreach ($this->pointers as $x) foreach ($x['covers'] ?? [] as $c) $covered[$c] = true;
     foreach ($this->glob('/boot/config/plugins-error/*.plg') as $f)
-      if (!in_array(basename($f, '.plg'), self::OS_OBSOLETE, true))
+      if (!in_array(basename($f, '.plg'), self::OS_OBSOLETE, true) && !isset($covered[basename($f)]))
       $this->add('leftover', 'info', 'err-' . basename($f), basename($f) . ' is in plugins-error: Unraid did not install it at boot', [$f], 'plugins-error');
   }
 

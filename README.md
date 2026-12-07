@@ -103,6 +103,11 @@ What it looks at:
 - Two plugins that set the same system setting, driver settings in `/boot/config/modprobe.d`, two packages with the same file
 - Jobs that start at the same minute (with [Timetable](https://github.com/luuvasara/unraid-timetable) installed, its own overlap warnings)
 - Writes to the flash drive in the last hour, two plugins on one port, leftovers in `/boot/extra` and `plugins-error`, and how many plugins poll drives for SMART data
+- Unraid's own files that a plugin's package replaces, and such a file missing after the package was removed: Unraid lists no owner for most of its files, so a removal deletes them until a reboot
+- A package that two plugins bring, where removing one plugin takes it from the other; perl modules built for another perl than the server's; pip that installs for another python3 than the one that runs
+- Owner and mode of `/`, `/usr` and other system folders: sshd refuses key logins when they are not root-only, and some plugin packages change them when installed
+
+When Fix Common Problems runs the same check, the Plugins tab gives it one line that points to Fix Common Problems' results instead of a second finding; without it, or with a version that lacks the check, the finding is shown here and says so. A finding about a known plugin names the plugin version it was seen in; a newer installed version still gets the finding, marked as not yet checked.
 
 The check is read-only: it reads plugin files, package records, settings under `/boot/config`, `/proc` and `/sys`. It opens nothing under `/mnt` or `/dev` and runs no program, so no disk spins up. Nothing is changed for you; each step names the page or file where you make the change. The report stays in RAM.
 

@@ -51,6 +51,8 @@ scenario oldkb $((PORT + 4)) white "$W/fx/oldkb.json"
 scenario running $((PORT + 5)) black "$W/fx/report.json"
 scenario error $((PORT + 6)) black ''
 scenario live $((PORT + 7)) black '' "$P/scripts/chronostasis"
+scenario clash $((PORT + 8)) black "$W/fx/clash.json"
+scenario clashwhite $((PORT + 9)) white "$W/fx/clash.json"
 
 # never checked
 D=$(dom $PORT); T=$(text "$D")
@@ -116,8 +118,18 @@ for _ in $(seq 1 120); do act pluginsstate TOKEN123 $((PORT + 7)) | grep -q '"ru
 T=$(text "$(dom $((PORT + 7)))"); grep -q 'Checked [0-9-]* [0-9:]* ·' <<<"$T" && ok "live: the page draws the new report" || bad "live: page"
 find "$W/live/cache" -mindepth 1 ! -name plugins.json | grep . && bad "live: the scan left other files" || ok "live: the report is the only file the scan wrote"
 
+# 2026.12.07b: new findings, version notes, and what Fix Common Problems checks itself
+D=$(dom $((PORT + 8))); T=$(text "$D")
+[ "$(grep -o '<details class="cc-item' <<<"$D" | wc -l)" = 7 ] && ok "clash: 7 findings" || bad "clash: findings $(grep -o '<details class="cc-item' <<<"$D" | wc -l)"
+grep -q 'Also found by Fix Common Problems' <<<"$T" && grep -q 'Fix Common Problems checks this: blacklistedPluginsInstalled , see its results' <<<"$T" && ok "clash: one line per check Fix Common Problems runs itself" || bad "clash: no FCP pointers"
+[ "$(grep -o 'not yet checked in this version' <<<"$T" | wc -l)" = 1 ] && ok "clash: the finding from a newer plugin version than seen is marked, the others are not" || bad "clash: unverified tag count"
+grep -q 'System folders' <<<"$T" && ok "clash: the system folder class has its label" || bad "clash: no sysdir label"
+grep -q 'also in Fix Common Problems' <<<"$T" && bad "clash: 'also in Fix Common Problems' on a finding FCP does not check" || ok "clash: no FCP tag where FCP lacks the check"
+S=$(act pluginsshare TOKEN123 $((PORT + 8)))
+grep -q -- '- checked by Fix Common Problems: blacklistedPluginsInstalled' <<<"$S" && ok "clash share: names the checks left to Fix Common Problems" || bad "clash share: no FCP line"
+grep -qE 'unraid-ltfs-2025|net-snmp-5\.9' <<<"$S" && bad "clash share: a package name in the report" || ok "clash share: package names replaced"
 # axe-core on the plugin's part of the page, every finding open, both themes and each state
-for s in none:$PORT report:$((PORT + 1)) white:$((PORT + 2)) clear:$((PORT + 3)) oldkb:$((PORT + 4)) error:$((PORT + 6)); do
+for s in none:$PORT report:$((PORT + 1)) white:$((PORT + 2)) clear:$((PORT + 3)) oldkb:$((PORT + 4)) error:$((PORT + 6)) clash:$((PORT + 8)) clashwhite:$((PORT + 9)); do
   n=${s%%:*} p=${s#*:}
   A=$(VTB=8000 dom "$p" '&axe=1&openall=1' | sed -n 's/.*<pre id="axe-out">\(.*\)<\/pre>.*/\1/p')
   [ "$A" = '[]' ] && ok "axe: $n, 0 violations (target-size on, all findings open)" || bad "axe: $n: ${A:-no result}"
@@ -130,8 +142,12 @@ for s in black:$((PORT + 1)) white:$((PORT + 2)); do
   chrome --window-size=1300,5200 --screenshot="$SHOTS/plugins-$t-full.png" "http://127.0.0.1:$p/?plugins=1" >/dev/null
   chrome --window-size=390,1400 --screenshot="$SHOTS/plugins-$t-390.png" "http://127.0.0.1:$p/?plugins=1" >/dev/null
 done
+for s in black:$((PORT + 8)) white:$((PORT + 9)); do
+  t=${s%%:*} p=${s#*:}
+  chrome --window-size=1300,5200 --screenshot="$SHOTS/plugins-clash-$t.png" "http://127.0.0.1:$p/?plugins=1&openall=1" >/dev/null
+done
 chrome --window-size=1300,1000 --screenshot="$SHOTS/plugins-none.png" "http://127.0.0.1:$PORT/?plugins=1" >/dev/null
 chrome --window-size=1300,1000 --screenshot="$SHOTS/plugins-clear.png" "http://127.0.0.1:$((PORT + 3))/?plugins=1" >/dev/null
 chrome --window-size=1300,1000 --screenshot="$SHOTS/plugins-copy.png" "http://127.0.0.1:$((PORT + 1))/?plugins=1&do=%23cc-copy" >/dev/null
-n=$(ls "$SHOTS"/plugins-*.png 2>/dev/null | wc -l); [ "$n" = 9 ] && ok "screenshots: $n in $SHOTS" || bad "screenshots: $n"
+n=$(ls "$SHOTS"/plugins-*.png 2>/dev/null | wc -l); [ "$n" = 11 ] && ok "screenshots: $n in $SHOTS" || bad "screenshots: $n"
 exit $fail

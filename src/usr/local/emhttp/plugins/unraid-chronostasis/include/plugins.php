@@ -14,16 +14,20 @@ const CC_SEV = [
 const CC_CLASS = ['runtime' => 'Shared command', 'feed' => 'Apps status', 'retired' => 'Retired', 'overlap' => 'Overlap',
   'smart' => 'Disk polling', 'fuse' => 'Share layer', 'patch' => 'Changes Unraid files', 'files' => 'Same file',
   'modprobe' => 'Drivers', 'tweak' => 'Same setting', 'cron' => 'Schedule', 'flash' => 'Flash writes',
-  'leftover' => 'Leftover', 'port' => 'Port'];
+  'leftover' => 'Leftover', 'port' => 'Port', 'sysdir' => 'System folders'];
 /* What the check looks at, each with the reason and an example: shown on the page, so "nothing found" says what was looked at. */
 const CC_CHECKS = [
-  ['Shared commands', 'which plugin brings python3, perl or node, and which plugins use it. Removing the one that brings it breaks the others.', 'python3 comes with a cache plugin, and a disk plugin uses it.'],
+  ['Shared commands', 'which plugin brings python3, perl or node, and which plugins use it, and whether pip belongs to the python3 that runs. Removing the one that brings it breaks the others.', 'python3 comes with a cache plugin, and a disk plugin uses it.'],
   ['Apps status', 'what Community Applications says about each installed plugin: deprecated, blacklisted, not for this Unraid version, a missing requirement, a moderator note.', 'a deprecated plugin, with other maintainers\' versions listed as facts.'],
   ['Known pairs', 'plugins whose own authors or code say they should not run together (the knowledge base shipped with Chronostasis).', 'a plugin whose post says to turn Folder Caching off.'],
   ['Disk polling', 'how many plugins can ask drives for SMART data or the power state, besides Unraid.', 'two dashboards that both read SMART data.'],
   ['Share layers', 'file systems mounted over the user shares by a plugin.', 'a FUSE layer on /mnt/user.'],
   ['Unraid files changed by plugins', 'which plugins write to files Unraid ships, and whether a file is changed now.', 'a plugin that patches a Docker page file and keeps a .orig copy.'],
   ['Same file', 'two installed packages that own the same file.', 'two editions of one plugin.'],
+  ['Unraid files in plugin packages', 'files Unraid ships that a plugin\'s package replaces, and such a file missing after the package was removed. Unraid lists no owner for most of its files, so a removal deletes them until a reboot.', 'a GPU plugin carrying its own amdgpu.ids.'],
+  ['Shared packages', 'a package that two plugins bring, where removing the plugin of the copy in use takes it from the other one.', 'net-snmp from an SNMP plugin, used by a UPS plugin.'],
+  ['Perl modules', 'compiled perl modules in a plugin\'s package that were built for another perl than this server\'s, so perl refuses to load them.', 'modules built for perl 5.40 on perl 5.44.'],
+  ['System folders', 'owner and mode of /, /usr and other system folders, and plugin packages known to change them. sshd refuses key logins when they are not root-only.', 'a package that makes / owned by uid 1000.'],
   ['Drivers', 'driver settings in /boot/config/modprobe.d that two plugins share or set twice.', 'two Realtek driver plugins and one blacklist file.'],
   ['Same setting', 'two plugins that set the same system setting, with the values they set.', 'CPU governor set by two tweak plugins.'],
   ['Schedules', 'jobs of plugins that start at the same minute (through Timetable when it is installed).', 'two backups at 03:00.'],
@@ -116,6 +120,13 @@ function cc_render(?array $r, array $state, string $kbNow): string {
     <li class="cc-chip cc-sev-<?=$s?>"><b><?=(int)($count[$s] ?? 0)?></b> <?=cc_h($w)?> <span class="cs-muted">(<?=cc_h($why)?>)</span></li>
 <?php endforeach; ?>
   </ul>
+<?php if (!empty($r['fcpPointers'])): ?>
+  <div class="cc-fcp" role="note">
+    <h3>Also found by Fix Common Problems</h3>
+    <p class="cs-muted">Fix Common Problems checks these itself, so they are not repeated here. Its results are under Tools, Fix Common Problems.</p>
+    <ul><?php foreach ($r['fcpPointers'] as $x): if (!is_array($x)) continue; ?><li>Fix Common Problems checks this: <code><?=cc_h($x['check'] ?? '')?></code>, see its results<?=!empty($x['titles']) ? ' (here: ' . cc_h(implode('; ', array_map('strval', (array)$x['titles']))) . ')' : ''?></li><?php endforeach; ?></ul>
+  </div>
+<?php endif; ?>
 <?php if ($r['findings']): ?>
   <p class="cs-muted">Open a finding for what was found, why it matters, what to do and how to undo it. Nothing is changed for you: each step names the page or file where you make the change yourself.</p>
 <?php else: ?>
@@ -128,8 +139,11 @@ function cc_render(?array $r, array $state, string $kbNow): string {
       <span class="cc-sev"><?=cc_h(CC_SEV[$s][0])?></span>
       <span class="cc-title"><?=cc_h($f['title'] ?? '')?></span>
       <span class="cs-tag"><?=cc_h(CC_CLASS[$f['class'] ?? ''] ?? ($f['class'] ?? ''))?></span>
-<?php if (($f['fcp'] ?? '') === 'flags'): ?>
+<?php if (($f['fcp'] ?? '') === 'flags' && empty($f['fcpMissing'])): ?>
       <span class="cs-tag" title="Fix Common Problems reports this too; here you get why, what to do and what depends on it">also in Fix Common Problems</span>
+<?php endif; ?>
+<?php if (!empty($f['unverified'])): ?>
+      <span class="cs-tag" title="This was seen in an older version of the plugin; the installed version has not been checked yet, so it may be fixed there">not yet checked in this version</span>
 <?php endif; ?>
 <?php if (!empty($f['kb']) && isset($due[$f['kb']])): ?>
       <span class="cs-tag cs-strong" title="The knowledge base entry behind this finding is past its recheck date">past recheck date</span>
@@ -203,6 +217,8 @@ function cc_share_text(?array $r, string $plugin, string $unraid): string {
     $kb = preg_match('/^[a-z0-9.\-]{1,60}$/', (string)($f['kb'] ?? '')) ? (string)$f['kb'] : '';
     $L[] = "- $s: " . $safeKey((string)($f['shareKey'] ?? '(hidden)')) . ($kb !== '' ? " (knowledge base $kb)" : ' (' . (preg_match('/^[a-z]{1,20}$/', (string)($f['class'] ?? '')) ? $f['class'] : '?') . ')');
   }
+  foreach (($r['fcpPointers'] ?? []) as $x)
+    if (is_array($x) && preg_match('/^[A-Za-z_][A-Za-z0-9_]{0,60}$/', (string)($x['check'] ?? ''))) $L[] = '- checked by Fix Common Problems: ' . $x['check'];
   $L[] = '';
   $L[] = 'Plugins: ' . count($public) . ($private ? ', plus ' . count($private) . ' not in Community Applications (not listed)' : '');
   foreach ($public as $n => $v) $L[] = "- $n $v";

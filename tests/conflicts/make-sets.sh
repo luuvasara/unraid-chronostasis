@@ -10,13 +10,14 @@ mkdir -p "$OUT"
 load() { php -r 'require $argv[1]."/lib/hwfx.php"; hwfx_load($argv[1]."/hosts/".$argv[2], $argv[3]);' "$FX" "$1" "$2"; }
 w() { mkdir -p "$(dirname "$R$1")"; cat >"$R$1"; }          # w PATH <<< content
 plg() { # plg NAME URL [BODY]: /boot/config/plugins/NAME.plg and the /var/log/plugins link the plugin manager makes
+  # (PV=VERSION plg ... gives the plugin another version than 2026.12.01)
   local n=$1 u=$2 body=${3:-}
   w "/boot/config/plugins/$n.plg" <<EOF
 <?xml version='1.0' standalone='yes'?>
 <!DOCTYPE PLUGIN [
 <!ENTITY name "$n">
 <!ENTITY author "example">
-<!ENTITY version "2026.12.01">
+<!ENTITY version "${PV:-2026.12.01}">
 <!ENTITY pluginURL "$u">
 ]>
 <PLUGIN name="&name;" author="&author;" version="&version;" pluginURL="&pluginURL;">
@@ -288,8 +289,93 @@ plg example.newer https://example.invalid/example.newer.plg 'sed -i "s/a/b/" /us
 # 14. flash writes by Unraid itself and a one-off settings save are not flash writers
 mkdir -p "$R/boot/config/plugins/dynamix/notifications/unread"
 
+
+# ---- clash: F38-F41 and F47 as the test servers showed them (2026-12-07), Unraid 7.4.0, no Fix Common Problems.
+#      Versions: Network Stats equal to the one seen, LTFS newer (not yet checked), Data Volume Monitor older.
+clash() {
+  R=$1; rm -rf "$R"; mkdir -p "$R"; load nvme-mini "$R"; base 7.4.0
+  record perl-5.44.0-x86_64-2 "" usr/bin/perl
+  # F38 Radeon-TOP: its package lists Unraid's amdgpu.ids (radeontop compile.sh:15); the record has no arch or build
+  PV=2023.02.22 plg radeontop https://raw.githubusercontent.com/ich777/unraid-radeontop/master/radeontop.plg
+  record radeontop-2023.02.22 /boot/config/plugins/radeontop/radeontop-2023.02.22.txz usr/bin/radeontop usr/share/libdrm/amdgpu.ids
+  echo "1002, C1, AMD Radeon" | w /usr/share/libdrm/amdgpu.ids
+  # F38 LTFS: the three ICU links (packed as links, so in the file list), and / and /usr at mode 775
+  PV=2026.01.01 plg unraid-ltfs https://raw.githubusercontent.com/rezo552/unraid-ltfs/main/unraid-ltfs.plg
+  record unraid-ltfs-2025.01.22 /boot/config/plugins/unraid-ltfs/unraid-ltfs-2025.01.22.txz usr/bin/ltfs usr/lib64/libicuuc.so.72.1 usr/lib64/libicuuc.so usr/lib64/libicudata.so usr/lib64/libicui18n.so
+  mkdir -p "$R/usr/lib64"; ln -sf libicuuc.so.72.1 "$R/usr/lib64/libicuuc.so"; ln -sf libicudata.so.72.1 "$R/usr/lib64/libicudata.so"; ln -sf libicui18n.so.72.1 "$R/usr/lib64/libicui18n.so"
+  chmod 775 "$R" "$R/usr"
+  # F47 Network Stats: its package owned by uid 1000 made /usr/local owned by uid 1000
+  PV=2022.08.25 plg networkstats https://raw.githubusercontent.com/dorgan/Unraid-networkstats/master/networkstats.plg
+  record networkstats-2022.08.25-x86_64-1 /boot/config/plugins/networkstats/networkstats-2022.08.25-x86_64-1.txz usr/local/emhttp/plugins/networkstats/README.md
+  : | w /boot/config/plugins/networkstats/vnstat-2.6-x86_64-1_slonly.txz
+  mkdir -p "$R/usr/local"; chown 1000:1000 "$R/usr/local"
+  # F39 Data Volume Monitor next to it (dvm.plg:139-142), and the older dwdvm in plugins-error after a boot
+  PV=2026.01.01 plg dvm https://raw.githubusercontent.com/alexphillips-dev/Data-Volume-Monitor/main/plugin/dvm.plg
+  record vnstat-2.14-x86_64-1_dvm /boot/config/plugins/dvm/vnstat-2.14-x86_64-1_dvm.txz usr/sbin/vnstatd
+  : | w /boot/config/plugins/dvm/vnstat-2.14-x86_64-1_dvm.txz
+  echo x | w /boot/config/plugins-error/dwdvm.plg
+  # F39 + F40 SNMP next to NUT v3: SNMP's net-snmp build 5 in use, NUT keeps build 1; NetSNMP modules for perl 5.40
+  PV=2024.11.01 plg snmp https://raw.githubusercontent.com/kubedzero/unraid-snmp/main/snmp.plg
+  PV=2026.11.24 plg nut3 https://raw.githubusercontent.com/andrebrait/NUT-unRAID/master/plugin/nut3.plg
+  : | w /boot/config/plugins/snmp/net-snmp-5.9.4-x86_64-5.txz; : | w /boot/config/plugins/nut3/net-snmp-5.9.4-x86_64-1.txz
+  record net-snmp-5.9.4-x86_64-5 /boot/config/plugins/snmp/net-snmp-5.9.4-x86_64-5.txz usr/lib64/libnetsnmp.so.40 usr/lib64/perl5/vendor_perl/auto/NetSNMP/OID/OID.so usr/lib64/perl5/vendor_perl/auto/SNMP/SNMP.so
+  for m in NetSNMP/OID/OID SNMP/SNMP; do printf '\177ELF\0\0Perl_xs_handshake\0v5.40.0\0OID.c\0' | w "/usr/lib64/perl5/vendor_perl/auto/$m.so"; done
+  # F41 Cache Mover's python3 3.12.8, Python Toolkit's pip and pip3 (instance 2fd58dea, helper_commands.php:514, 527-536)
+  PV=2025.09.06 plg cache-mover https://raw.githubusercontent.com/alturismo/unraid-cache-mover/master/cache-mover.plg
+  PV=2026.12.01 plg python.toolkit https://raw.githubusercontent.com/Kurotaku-sama/unraid.python.toolkit/main/python.toolkit.plg
+  record python3-3.12.8-x86_64-1 /boot/config/plugins/cache-mover/python3-3.12.8-x86_64-1.txz usr/bin/python3.12
+  echo '( cd usr/bin ; ln -sf python3.12 python3 )' | w /var/lib/pkgtools/scripts/python3-3.12.8-x86_64-1
+  echo bin | w /usr/bin/python3.12; ln -sf python3.12 "$R/usr/bin/python3"
+  for c in pip pip3; do printf '#!/bin/sh\n# python.toolkit:2fd58dea:pip\nexec /opt/python.toolkit/2fd58dea/bin/python3 -m pip "$@"\n' | w /usr/bin/$c; done
+}
+clash "$OUT/clash"
+
+# ---- removed: Radeon-TOP removed without a reboot: amdgpu.ids gone, its record in removed_packages
+R=$OUT/removed; rm -rf "$R"; mkdir -p "$R"; load nvme-mini "$R"; base 7.4.0
+{ echo "PACKAGE NAME:     radeontop-2023.02.22"; echo "PACKAGE LOCATION: /boot/config/plugins/radeontop/radeontop-2023.02.22.txz"; echo "FILE LIST:"; echo "./"; echo usr/bin/radeontop; echo usr/share/libdrm/amdgpu.ids; } | w /var/lib/pkgtools/removed_packages/radeontop-2023.02.22
+
+# ---- noclash: the same plugins, each without the conflict (negative controls); every new detector stays silent
+R=$OUT/noclash; rm -rf "$R"; mkdir -p "$R"; load nvme-mini "$R"; base 7.4.0
+record perl-5.44.0-x86_64-2 "" usr/bin/perl
+PV=2023.02.22 plg radeontop https://raw.githubusercontent.com/ich777/unraid-radeontop/master/radeontop.plg
+record radeontop-2023.02.22 /boot/config/plugins/radeontop/radeontop-2023.02.22.txz usr/bin/radeontop usr/local/emhttp/plugins/radeontop/lib/libdrm_amdgpu.so.1
+echo "1002, C1, AMD Radeon" | w /usr/share/libdrm/amdgpu.ids
+# a removed package that listed amdgpu.ids, but the file is there again (after a reboot)
+{ echo "PACKAGE NAME:     radeontop-2023.02.22"; echo "PACKAGE LOCATION: /boot/config/plugins/radeontop/radeontop-2023.02.22.txz"; echo "FILE LIST:"; echo "./"; echo usr/share/libdrm/amdgpu.ids; } | w /var/lib/pkgtools/removed_packages/radeontop-2023.02.22
+PV=2026.12.07 plg unraid-ltfs https://raw.githubusercontent.com/rezo552/unraid-ltfs/main/unraid-ltfs.plg
+# an older LTFS package than the one seen is not judged
+record unraid-ltfs-2024.01.29 /boot/config/plugins/unraid-ltfs/unraid-ltfs-2024.01.29.txz usr/bin/ltfs6
+PV=2022.08.25 plg networkstats https://raw.githubusercontent.com/dorgan/Unraid-networkstats/master/networkstats.plg
+: | w /boot/config/plugins/networkstats/vnstat-2.6-x86_64-1_slonly.txz
+record vnstat-2.6-x86_64-1_slonly /boot/config/plugins/networkstats/vnstat-2.6-x86_64-1_slonly.txz usr/sbin/vnstatd
+PV=2024.11.01 plg snmp https://raw.githubusercontent.com/kubedzero/unraid-snmp/main/snmp.plg
+: | w /boot/config/plugins/snmp/net-snmp-5.9.4-x86_64-5.txz
+# its own older copy in its own folder is no second plugin
+: | w /boot/config/plugins/snmp/net-snmp-5.9.3-x86_64-1.txz
+record net-snmp-5.9.4-x86_64-5 /boot/config/plugins/snmp/net-snmp-5.9.4-x86_64-5.txz usr/lib64/libnetsnmp.so.40 usr/lib64/perl5/vendor_perl/auto/NetSNMP/OID/OID.so
+printf '\177ELF\0\0Perl_xs_handshake\0v5.44.0\0OID.c\0' | w /usr/lib64/perl5/vendor_perl/auto/NetSNMP/OID/OID.so
+PV=2025.09.06 plg cache-mover https://raw.githubusercontent.com/alturismo/unraid-cache-mover/master/cache-mover.plg
+record python3-3.12.8-x86_64-1 /boot/config/plugins/cache-mover/python3-3.12.8-x86_64-1.txz usr/bin/python3.12 usr/bin/pip3
+echo '( cd usr/bin ; ln -sf python3.12 python3 )' | w /var/lib/pkgtools/scripts/python3-3.12.8-x86_64-1
+echo bin | w /usr/bin/python3.12; ln -sf python3.12 "$R/usr/bin/python3"
+# pip3 of the same package, started with its python3 (#!/usr/bin/python3) and pip through env: the same python3
+printf '#!/usr/bin/python3\nimport pip\n' | w /usr/bin/pip3; printf '#!/usr/bin/env python3\nimport pip\n' | w /usr/bin/pip
+
+# ---- fcphas: the clash set with a Fix Common Problems whose scan list runs every check: pointers only
+clash "$OUT/fcphas"; R=$OUT/fcphas
+plg fix.common.problems https://raw.githubusercontent.com/unraid/fix.common.problems/master/plugins/fix.common.problems.plg
+FCPF="systemDirectoryOwnership unraidFileFromPlugin pluginNeedsMissingFile pluginInstallFailedAtBoot pipPython3Mismatch perlModulesForOtherPerl blacklistedPluginsInstalled pluginNotCompatible extraPackages sharedCommandProvidedByPlugin caRequirementMissing"
+{ echo '<?php'; for f in $FCPF; do echo "function $f() {"; echo "}"; done; } | w /usr/local/emhttp/plugins/fix.common.problems/include/tests.php
+{ echo '<?php'; echo '$autoTests = array('; for f in $FCPF; do echo "	\"$f\","; done; echo ');'; } | w /usr/local/emhttp/plugins/fix.common.problems/scripts/scan.php
+# ---- fcplacks: the same with a Fix Common Problems that defines the checks but runs none of them (commented out,
+#      as FCP main keeps extraPackages, scan.php:162) and lacks pipPython3Mismatch: every finding is Chronostasis' own
+clash "$OUT/fcplacks"; R=$OUT/fcplacks
+plg fix.common.problems https://raw.githubusercontent.com/unraid/fix.common.problems/master/plugins/fix.common.problems.plg
+{ echo '<?php'; for f in systemDirectoryOwnership unraidFileFromPlugin perlModulesForOtherPerl pluginInstallFailedAtBoot; do echo "function $f() {"; echo "}"; done; } | w /usr/local/emhttp/plugins/fix.common.problems/include/tests.php
+{ echo '<?php'; echo '$autoTests = array('; for f in systemDirectoryOwnership unraidFileFromPlugin perlModulesForOtherPerl pluginInstallFailedAtBoot; do echo "//	\"$f\","; done; echo ');'; } | w /usr/local/emhttp/plugins/fix.common.problems/scripts/scan.php
+
 # every file of the sets is two days old, as on a server that booted then; only the flash writer is recent
-for x in clean toolkit missing busy livecases ${TIMETABLE:+timetable}; do find "$OUT/$x" -exec touch -h -d '2 days ago' {} +; done
+for x in clean toolkit missing busy livecases clash removed noclash fcphas fcplacks ${TIMETABLE:+timetable}; do find "$OUT/$x" -exec touch -h -d '2 days ago' {} +; done
 touch -d '4 minutes ago' "$OUT/busy/boot/config/plugins/disk.talkers/history.sqlite3"
 touch -d '1 minute ago' "$OUT"/missing/boot/config/plugins/example.fresh/*
 touch -d '3 minutes ago' "$OUT/missing/boot/config/disk.cfg" "$OUT/missing/boot/config/ident.cfg" "$OUT/missing/boot/config/pools/cache.cfg" "$OUT/missing/boot/config/plugins/unraid-chronostasis.plg"

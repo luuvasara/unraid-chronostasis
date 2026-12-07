@@ -13,7 +13,7 @@ fail=0; ok() { echo "ok   $*"; }; bad() { echo "FAIL $*"; fail=1; }
 NOW=$(date +%s)
 
 bash "$HERE/tests/conflicts/make-sets.sh" "$W/sets" "$FX" "$FEED" || { echo "FAIL make-sets"; exit 1; }
-for s in clean toolkit missing busy livecases ${TIMETABLE:+timetable}; do
+for s in clean toolkit missing busy livecases clash removed noclash fcphas fcplacks ${TIMETABLE:+timetable}; do
   php "$S" --json --root "$W/sets/$s" --now "$NOW" >"$W/$s.json" 2>"$W/$s.err"; rc=$?
   [ $rc = 0 ] && [ ! -s "$W/$s.err" ] && ok "$s: scan rc=0, no PHP messages" || { bad "$s: rc=$rc"; cat "$W/$s.err"; }
   php "$S" --root "$W/sets/$s" --now "$NOW" >"$W/$s.txt" 2>&1
@@ -76,6 +76,44 @@ if [ -n "${TIMETABLE:-}" ]; then
     && ok "timetable: with Timetable installed the schedule check is Timetable's, not the fallback" || bad "timetable: fallback used"
   grep -h 'cron' "$W/timetable.txt" | head -3
 fi
+
+# F38-F41, F47 (2026.12.07b): each detector on the clash set, silent on the noclash set (negative control)
+fact() { php -r '$r=json_decode(file_get_contents($argv[1]),true); foreach($r["findings"] as $f) if(preg_match($argv[2],$f["key"]) && preg_match($argv[3],implode(" | ",$f["facts"]))) exit(0); exit(1);' "$W/$1.json" "$2" "$3"; }
+while IFS='|' read -r key sev what; do
+  [ -z "$key" ] && continue
+  has clash "$key" "$sev" && ok "clash: $what" || bad "clash: $what ($key $sev)"
+done <<'EOF'
+/^unraidfile-radeontop-2023\.02\.22$/|notice|F38 Radeon-TOP's package holds Unraid's amdgpu.ids (record without arch and build)
+/^unraidfile-unraid-ltfs-2025\.01\.22$/|notice|F38 LTFS's package holds the three ICU links
+/^sysdir-owner-mode$/|warning|F38/F47 / and /usr mode 775, /usr/local owned by uid 1000
+/^rootpkg-unraid-ltfs-2025\.01\.22$/|notice|F38 LTFS package known to set mode 775
+/^rootpkg-networkstats-2022\.08\.25-x86_64-1$/|notice|F47 Network Stats package known to set uid 1000
+/^networkstats-dvm$/|warning|F39 Network Stats next to Data Volume Monitor
+/^networkstats-dvm-error$/|warning|F39 Data Volume Monitor in plugins-error because of Network Stats
+/^sharedpkg-net-snmp$/|notice|F39 net-snmp from SNMP, NUT v3 brings its own copy
+/^perlxs-net-snmp-5\.9\.4-x86_64-5$/|warning|F40 NetSNMP modules built for perl 5.40 on perl 5.44
+/^python3-split$/|warning|F41 pip and pip3 from Python Toolkit, python3 from Cache Mover
+/^sharedpkg-vnstat/|notice|F39 vnstat from Data Volume Monitor, Network Stats brings its own copy
+EOF
+has removed '/^unraidfile-gone-radeontop-2023\.02\.22$/' warning && ok "removed: amdgpu.ids gone after Radeon-TOP's removal, its removed record named" || bad "removed: unraidfile-gone"
+fact clash '/^sysdir-owner-mode$/' '#/: mode 775 .*\| /usr: mode 775.*\| /usr/local: owned by uid 1000#' && ok "clash: folder finding names each folder with what is wrong" || bad "clash: folder facts"
+fact clash '/^sysdir-owner-mode$/' '#installed package unraid-ltfs-2025\.01\.22 .*seen in 2025\.01\.22.*installed package networkstats-2022\.08\.25-x86_64-1#' && ok "clash: folder finding names the known packages" || bad "clash: folder finding without packages"
+fact clash '/^python3-split$/' '#pip3? is /usr/bin/pip3?, from the plugin python\.toolkit .*runs Python Toolkit instance 2fd58dea, not /usr/bin/python3\.12#' && ok "clash: split finding says which interpreter each runs" || bad "clash: split facts"
+fact clash '/^sharedpkg-net-snmp$/' '#nut3 brings its own copy: /boot/config/plugins/nut3/net-snmp-5\.9\.4-x86_64-1\.txz.*removing snmp removes.*libnetsnmp\.so\.40#' && ok "clash: shared package names both plugins and NUT's library" || bad "clash: shared facts"
+php -r '$r=json_decode(file_get_contents($argv[1]),true); foreach($r["findings"] as $f) if($f["key"]==="err-dwdvm.plg") exit(1); exit(0);' "$W/clash.json" && ok "clash: the plugins-error file the Network Stats finding explains is not listed again" || bad "clash: dwdvm.plg listed twice"
+# plugin versions: equal (Network Stats 2022.08.25: no note), newer (LTFS 2026.01.01: not yet checked), older (Data Volume Monitor 2026.01.01)
+fact clash '/^unraidfile-unraid-ltfs/' '#unraid-ltfs: seen in 2025\.01\.22; not yet checked in 2026\.01\.01, so it may be fixed#' && php -r '$r=json_decode(file_get_contents($argv[1]),true); foreach($r["findings"] as $f) if($f["key"]==="unraidfile-unraid-ltfs-2025.01.22") exit(empty($f["unverified"])?1:0); exit(1);' "$W/clash.json" && ok "versions: newer plugin than seen: finding kept, marked not yet checked" || bad "versions: newer"
+fact clash '/^unraidfile-radeontop/' '#unraid-ltfs:#' && bad "versions: a version note for a plugin the finding does not name" || ok "versions: the note names only the plugins of the finding"
+fact clash '/^networkstats-dvm$/' '#dvm: seen in 2026\.11\.23\.03; this server has 2026\.01\.01#' && ok "versions: older plugin than seen: finding with the version seen" || bad "versions: older"
+php -r '$r=json_decode(file_get_contents($argv[1]),true); foreach($r["findings"] as $f) if($f["key"]==="networkstats-dvm") { foreach($f["facts"] as $x) if(strpos($x,"networkstats:")===0) exit(1); exit(empty($f["unverified"])?0:1);} exit(1);' "$W/clash.json" && ok "versions: same version as seen: no version note" || bad "versions: equal"
+fact clash '/^unraidfile-/' '#Fix Common Problems is not installed#' && ok "fcp: not installed: own finding, says so" || bad "fcp: not installed"
+php -r '$r=json_decode(file_get_contents($argv[1]),true); foreach($r["findings"] as $f) if(preg_match($argv[2],$f["key"])) {fwrite(STDERR,"  hit: ".$f["key"]."\n"); exit(1);} exit(0);' "$W/noclash.json" '/^(unraidfile|sysdir|rootpkg|networkstats-dvm|sharedpkg|perlxs|python3-split)/' && ok "noclash: the same plugins without the conflicts give none of these findings (negative control)" || bad "noclash: false positive"
+# Fix Common Problems: has the check (in tests.php and its scan list) -> pointer only; defined but not run -> own finding
+php -r '$r=json_decode(file_get_contents($argv[1]),true); foreach($r["findings"] as $f) if(preg_match("/^(unraidfile|sysdir-owner-mode|networkstats-dvm-error|perlxs|python3-split)/",$f["key"])) {fwrite(STDERR,"  hit: ".$f["key"]."\n"); exit(1);} $c=array_column($r["fcpPointers"],"check"); foreach(["systemDirectoryOwnership","unraidFileFromPlugin","pipPython3Mismatch","perlModulesForOtherPerl","pluginInstallFailedAtBoot"] as $x) if(!in_array($x,$c,true)) {fwrite(STDERR,"  no pointer $x\n"); exit(1);} exit(0);' "$W/fcphas.json" && ok "fcphas: FCP runs the checks: pointers only, no second finding" || bad "fcphas: duplicate finding or missing pointer"
+php -r '$r=json_decode(file_get_contents($argv[1]),true); foreach($r["findings"] as $f) if($f["key"]==="err-dwdvm.plg") exit(1); exit(0);' "$W/fcphas.json" && ok "fcphas: the plugins-error file FCP covers is not listed by Chronostasis either" || bad "fcphas: err-dwdvm.plg listed"
+has fcphas '/^rootpkg-unraid-ltfs/' notice && has fcphas '/^sharedpkg-net-snmp$/' notice && ok "fcphas: what FCP does not check (known packages, shared packages) stays" || bad "fcphas: kept findings missing"
+fact fcplacks '/^sysdir-owner-mode$/' '#Fix Common Problems 2026\.12\.01 does not check this yet \(no systemDirectoryOwnership in its scan list\)#' && fact fcplacks '/^python3-split$/' '#does not check this yet \(no pipPython3Mismatch#' && ok "fcplacks: a check commented out of FCP's scan list, or missing: own finding, says FCP does not check it yet" || bad "fcplacks"
+php -r '$r=json_decode(file_get_contents($argv[1]),true); exit(empty($r["fcpPointers"])?0:1);' "$W/fcplacks.json" && ok "fcplacks: no pointers" || bad "fcplacks: pointer without a running check"
 # live run regressions: each line is a finding the first read-only run on two test servers got wrong or right
 lhas() { has livecases "$1" "$2"; }
 lnone() { php -r '$r=json_decode(file_get_contents($argv[1]),true); foreach($r["findings"] as $f){ $t=$f["key"]." ".$f["title"]; if(preg_match($argv[2],$t)) {fwrite(STDERR,"  hit: ".$f["key"]." | ".$f["title"]."\n"); exit(1);} } exit(0);' "$W/livecases.json" "$1"; }

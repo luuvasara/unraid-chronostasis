@@ -64,6 +64,13 @@ elif [ "$SUITE" = conflicts ]; then
   mutant flash-any-folder "$P/include/conflicts.php" "if (!preg_match('#^/config/plugins/([^/]+)/#', \$rel, \$m)) { \$other = (\$other ?? 0) + 1; continue; }" "if (!preg_match('#^/config/plugins/([^/]+)/#', \$rel, \$m)) \$m = [1 => '/boot/config'];" conflicts
   mutant flash-packages "$P/include/conflicts.php" "if (preg_match('/\\.(t[gx]z|md5|sha256|plg)\$/i', \$rel))" "if (false)" conflicts
   mutant no-deprecated "$P/include/conflicts.php" "\"\$n-deprecated\"" "\"\$n-depr\"" conflicts
+  # 2026.12.07b detectors and the deferral to Fix Common Problems
+  mutant fcp-ignores-scan-list "$P/include/conflicts.php" "\$checks = array_values(array_filter(array_unique(\$m[1]), fn(\$n) => isset(\$listed[\$n])));" "\$checks = array_values(array_unique(\$m[1]));" conflicts
+  mutant sysdir-no-mode "$P/include/conflicts.php" "if (\$st['mode'] & 0022) \$why[]" "if (false) \$why[]" conflicts
+  mutant split-any-pip "$P/include/conflicts.php" "if (\$a !== '' && \$b !== '' && \$a !== \$b) \$split[]" "if (\$b !== '') \$split[]" conflicts
+  mutant perl-any-version "$P/include/conflicts.php" "if ((int)\$m[1] !== (int)\$pm[1]) \$bad[]" "if (true) \$bad[]" conflicts
+  mutant shared-own-folder "$P/include/conflicts.php" "\$others = array_diff_key(\$copies[\$r['name']] ?? [], [\$o['plugin'] => true]);" "\$others = \$copies[\$r['name']] ?? [];" conflicts
+  mutant version-note-any-plugin "$P/include/conflicts.php" "\$title . ' ' . implode(' ', \$facts))) continue;" "\$title . ' ' . implode(' ', \$facts) . ' ' . implode(' ', array_keys((array)(\$kb['verified'] ?? []))))) continue;" conflicts
 else echo "unknown suite $SUITE"; exit 2; fi
 echo "mutants ($SUITE): $killed of $n killed"
 exit $fail
