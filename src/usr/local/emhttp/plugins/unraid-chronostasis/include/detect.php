@@ -73,6 +73,7 @@ function cs_pinned(string $saved, string $feed): string {
 }
 /* One saved template, identity only. Returns null when the file is not a template. */
 function cs_read_template(string $file): ?array {
+  $stamp = cs_stamp($file);  // before the read: a change during it leaves a stamp that no longer matches, never a new one on old fields
   $raw = cs_template_text($file);
   if ($raw === null) return null;
   $prev = libxml_use_internal_errors(true);
@@ -91,7 +92,7 @@ function cs_read_template(string $file): ?array {
     ];
   }
   return [
-    'name' => cs_text((string)$x->Name, 255), 'file' => basename($file), 'stamp' => cs_stamp($file), 'repository' => cs_text(trim((string)$x->Repository), 255), 'url' => cs_text(trim((string)$x->TemplateURL), 2048),
+    'name' => cs_text((string)$x->Name, 255), 'file' => basename($file), 'stamp' => $stamp, 'repository' => cs_text(trim((string)$x->Repository), 255), 'url' => cs_text(trim((string)$x->TemplateURL), 2048),
     'support' => cs_http_url((string)$x->Support), 'project' => cs_http_url((string)$x->Project),
     'containerNet' => cs_is_container_net((string)$x->Network, (string)$x->ExtraParams),
     'legacy' => (string)($x->attributes()['version'] ?? '') !== '2' && !isset($x->Config), 'fields' => $fields,
@@ -146,6 +147,14 @@ function cs_feed_fields(array $app): array {
  * quote, so a template default such as x" autofocus onfocus="... runs script when the form opens. The upgraded settings
  * open in that form, so a template field with a double quote in its default, name, target or flags never goes into them:
  * it is listed in 'quoted' and the Finish step says so. A double quote in a description becomes a single one. */
+/* The field data of the last check (templates.json) for $report, or null when the two files are not from the same run:
+ * the check writes templates.json first and report.json last, each with the run's generation, so a request between the
+ * writes, or after a failed second write, never pairs new findings with the defaults and names of an earlier run. */
+function cs_read_templates(array $report): ?array {
+  $t = cs_read_json(cs_path('cache') . '/templates.json');
+  $g = $report['generation'] ?? null;
+  return is_string($g) && $g !== '' && ($t['generation'] ?? null) === $g && is_array($t['apps'] ?? null) ? $t['apps'] : null;
+}
 function cs_template_data(array $app): array {
   $f = []; $quoted = [];
   foreach (cs_feed_configs($app) as $r) {
@@ -489,7 +498,8 @@ function cs_apply_dismissed(array $report, array $dismissed): array {
   foreach (($report['apps'] ?? []) as $i => $a) {
     $keep = []; $hid = [];
     foreach ($a['findings'] as $f) {
-      $id = substr(sha1($a['name'] . '|' . $f['kind'] . '|' . $f['key']), 0, 16);
+      // a renamed finding is a pair: the saved key belongs to its identity, so an answer given for one pair is never applied to another
+      $id = substr(sha1($a['name'] . '|' . $f['kind'] . '|' . $f['key'] . ($f['kind'] === 'renamed' ? '|' . ($f['fromKey'] ?? '') : '')), 0, 16);
       $f['id'] = $id;
       $f['why'] = cs_diagnosis($a, $f);
       $f['check'] = cs_to_check($f);

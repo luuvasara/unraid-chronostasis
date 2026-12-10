@@ -2,6 +2,17 @@
 
 Copied by the build from the <CHANGES> block of unraid-chronostasis.plg; edit the .plg, not this file.
 
+## 2026.12.11a
+- Fix: the Plugins tab read whether a scan was running twice. A scan that ended between the two reads showed "Checking" with the button off and never updated until you reloaded the page. It is read once now.
+- Fix: the focus ring (the outline around the button or row you reached with the keyboard) was the warning orange, 2.2 to 1 against white in a theme without Unraid's colour variables, too faint to see. It is the text colour now.
+- Fix: a registry that does not answer could keep Check now busy for many minutes, up to 15 seconds for each changed image. The check now asks the registries for at most 60 seconds in all. An image it did not get to shows "unknown" and is asked again at the next check.
+- Fix: a template check that was killed (out of memory, for example) showed the page as idle, with the old report and no word. The page now says "The last check stopped without finishing." The state comes from the lock the check holds, no longer from a process number that can be reused.
+- Fix: the report and the field data it is matched with (the names, defaults and flags that go into the form) are written as a pair with one generation id, the data first. A request in between, or a failed second write, no longer mixes the findings of one run with the field data of another: it answers "Press Check now".
+- Fix: the time stamp of a saved template is taken before the file is read, so a change during the read is noticed and the plan says "Old settings changed".
+- Fix: Open no longer shows Unraid's form when the upgrade could not be recorded (for example the flash drive is full). It says so, because nothing would have followed the Apply. Cancel says the same, and a half-written temporary file is removed.
+- Fix: an answer to "same field?" is applied to the finding pair it was given for: the id of a renamed variable includes the saved name, and a Path is never paired with a Variable. Changed ids bring back a renamed variable you had dismissed once.
+- Fix: extra parameters with a dollar sign or a backtick inside double quotes are not tried in the diagnosis, as Unraid's shell would expand them.
+
 ## 2026.12.07b
 - Plugins tab, new checks: a plugin's package that replaces one of Unraid's own files (Radeon-TOP's amdgpu.ids, LTFS's ICU links), and such a file missing after the package was removed. Unraid lists no owner for most of its files, so removing the package deletes the file until a reboot.
 - System folders such as / and /usr that are not owned by root or are writable by group or others, which makes sshd refuse key logins, and plugin packages known to set them so when installed (LTFS 2025.01.22, Network Stats 2022.08.25).

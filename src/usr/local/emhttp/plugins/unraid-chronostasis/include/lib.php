@@ -20,8 +20,30 @@ function cs_read_json(string $file): array {
 }
 function cs_write_json(string $file, array $data): bool {
   $tmp = "$file." . getmypid();
-  if (@file_put_contents($tmp, json_encode($data, JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE)) === false) return false;
-  return @rename($tmp, $file);
+  if (@file_put_contents($tmp, json_encode($data, JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE)) === false) { @unlink($tmp); return false; }
+  if (@rename($tmp, $file)) return true;
+  @unlink($tmp);
+  return false;
+}
+/* Does another process hold a lock on $file (the helper script holds one for as long as its check runs)? A lock is
+ * released by the kernel when its holder ends, however it ends, so unlike a PID in a file it cannot go stale. */
+function cs_lock_held(string $file): bool {
+  if (!is_file($file) || !($fh = @fopen($file, 'r'))) return false;
+  $held = !flock($fh, LOCK_SH | LOCK_NB);
+  if (!$held) flock($fh, LOCK_UN);
+  fclose($fh);
+  return $held;
+}
+/* The template check's state for the page: [running, step, error]. Running is what the lock says. A state file that says
+ * running while nothing holds the lock is a check that was killed (out of memory, SIGKILL) before it could write its own
+ * error: that is told, not shown as idle. $state exists for the tests. */
+function cs_check_status(?array $state = null): array {
+  $state = $state ?? cs_read_json(cs_path('run') . '/state.json');
+  $running = cs_lock_held(cs_path('run') . '/check.lock');
+  if ($running) return ['running' => true, 'step' => (string)($state['step'] ?? ''), 'error' => ''];
+  $error = (string)($state['error'] ?? '');
+  if (($state['running'] ?? false) && $error === '') $error = 'The last check stopped without finishing.';
+  return ['running' => false, 'step' => '', 'error' => $error];
 }
 
 /* Values from the Community Applications feed, from the template history index and from template files are written

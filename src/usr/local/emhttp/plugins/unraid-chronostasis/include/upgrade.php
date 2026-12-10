@@ -101,6 +101,8 @@ function cs_upgrade_ops(array $a, array $answers): array {
       $p = $by[$x['other'] ?? ''] ?? null;
       if ($p === null || !in_array($p['kind'], ['new', 'yours'], true) || $p['kind'] === $f['kind']) continue;
       [$n, $y] = $f['kind'] === 'new' ? [$f, $p] : [$p, $f];
+      // a Path is never the same field as a Variable: an answer for a pair of other types is not applied
+      if (strtolower((string)($n['type'] ?? '')) !== strtolower((string)($y['type'] ?? ''))) continue;
       $ops['renames'][$y['key']] = $n['key'];
       $t = strtolower((string)($n['type'] ?? ''));
       $ops['heads'][$n['key']] = empty($n['moved']) ? 'You answered Yes, same field' : ($t === 'path' ? 'Path moved' : ($t === 'port' ? 'Port changed' : 'Device moved'));
@@ -250,16 +252,21 @@ function cs_plan_app(array $a, array $tpl, array $answers): ?array {
           'pinned' => $a['pinned'] ?? '', 'backupDir' => rtrim(cs_path('config'), '/') . '/backups/' . $a['name'] . '/'];
 }
 
-function cs_jobs_locked(callable $fn) {
+/* Runs $fn on the job list under its lock and saves the list. When the lock or the save fails, the job is not recorded
+ * and the caller must not report success: $onFail is returned instead of $fn's answer (null: the answer stays, for the
+ * poll, whose changes are re-derived at the next one). */
+function cs_jobs_locked(callable $fn, $onFail = null) {
   @mkdir(cs_path('config'), 0777, true); @mkdir(cs_path('run'), 0755, true);
-  $lock = fopen(rtrim(cs_path('run'), '/') . '/upgrades.lock', 'c');
-  if ($lock) flock($lock, LOCK_EX);
+  $lock = @fopen(rtrim(cs_path('run'), '/') . '/upgrades.lock', 'c');
+  $locked = $lock && flock($lock, LOCK_EX);
+  if (!$locked && $onFail !== null) { if ($lock) fclose($lock); return $onFail; }
   $jobs = cs_read_json(cs_jobs_file());
   $r = $fn($jobs);
-  cs_write_json(cs_jobs_file(), $jobs);
+  $saved = cs_write_json(cs_jobs_file(), $jobs);
   if ($lock) fclose($lock);
-  return $r;
+  return $saved || $onFail === null ? $r : $onFail;
 }
+const CS_NOT_RECORDED = ['error' => 'The upgrade could not be recorded, so nothing was opened.'];
 function cs_form_url(string $file): string { return '/Docker/AddContainer?xmlTemplate=' . rawurlencode("user:$file"); }
 function cs_baseline(array &$j, string $app, string $file): void {
   $c = cs_container($app);
@@ -309,7 +316,7 @@ function cs_upgrade_open(array $a, array $tpl, array $answers): array {
     cs_baseline($j, $app, $file);
     $jobs[$app] = $j;
     return ['url' => cs_form_url($target)];
-  });
+  }, CS_NOT_RECORDED);
 }
 /* After a failed Apply, or from the app's row. */
 function cs_upgrade_retry(string $app, string $which, bool $confirmed = false): array {
@@ -331,7 +338,7 @@ function cs_upgrade_retry(string $app, string $which, bool $confirmed = false): 
     cs_baseline($j, $app, $saved);
     $j['attempt'] = $which; $j['prior'] = $prior;
     return ['url' => cs_form_url($open)];
-  });
+  }, CS_NOT_RECORDED);
 }
 /* Backups of apps with no saved settings and no container left, newest first. An app with a job on screen is not one. */
 function cs_gone_backups(array $jobs): array {
@@ -362,7 +369,7 @@ function cs_upgrade_putback(string $app, string $file, bool $confirmed = false):
     cs_baseline($j, $app, $saved);
     $jobs[$app] = $j;
     return ['url' => cs_form_url($open)];
-  });
+  }, CS_NOT_RECORDED);
 }
 function cs_upgrade_cancel(string $app): bool {
   if (!cs_safe_name($app)) return false;
@@ -372,7 +379,7 @@ function cs_upgrade_cancel(string $app): bool {
     $jobs[$app] = array_merge($jobs[$app], $jobs[$app]['prior']);
     unset($jobs[$app]['prior']);
     return true;
-  });
+  }, false);
 }
 
 /* ExtraParams as the shell would split them, or null when they use the shell for more than that. */
@@ -383,6 +390,8 @@ function cs_split_args(string $s): ?array {
     if ($q !== '') {
       if ($ch === $q) $q = '';
       elseif ($ch === '\\' && $q === '"' && $i + 1 < $n) $cur .= $s[++$i];
+      // inside double quotes the shell still expands $ and `: Unraid runs the parameters through one, this check does not
+      elseif ($q === '"' && ($ch === '$' || $ch === '`')) return null;
       else $cur .= $ch;
     } elseif ($ch === '\'' || $ch === '"') { $q = $ch; $in = true; }
     elseif ($ch === '\\' && $i + 1 < $n) { $cur .= $s[++$i]; $in = true; }

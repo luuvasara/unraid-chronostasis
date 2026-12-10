@@ -5,6 +5,8 @@
   --cs-surface: var(--mild-background-color, rgba(127, 127, 127, 0.08));
   --cs-border: var(--table-border-color, var(--border-color, rgba(127, 127, 127, 0.35)));
   --cs-warn: var(--brand-orange, #e8a33d);
+  /* the focus ring is the text colour: the warning orange is 2.16:1 on white, under the 3:1 a focus indicator needs */
+  --cs-focus: var(--text-color, currentColor);
   --cs-error: var(--brand-red, #e22828);
   --cs-on-warn: #000;
   max-width: 1200px;
@@ -20,7 +22,7 @@
 .cs-app { border: 1px solid var(--cs-border); border-radius: 4px; margin: 6px 0; }
 .cs .cs-head { all: unset; box-sizing: border-box; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; width: 100%; padding: 8px 12px; cursor: pointer; text-transform: none; letter-spacing: normal; }
 .cs .cs-head:hover, .cs .cs-head:focus-visible { background: var(--cs-surface); }
-.cs .cs-head:focus-visible { outline: 2px solid var(--cs-warn); outline-offset: -2px; }
+.cs .cs-head:focus-visible { outline: 2px solid var(--cs-focus); outline-offset: -2px; }
 .cs-name { font-weight: 600; min-width: 170px; overflow-wrap: anywhere; }
 .cs-tags { display: flex; gap: 6px; flex-wrap: wrap; flex: 1 1 260px; }
 .cs-tag { padding: 1px 8px; border: 1px solid var(--cs-border); border-radius: 10px; font-size: 0.9em; white-space: nowrap; }
@@ -56,7 +58,7 @@
 .cs-answers { margin: 12px 0; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .cs .cs-answer { margin: 0; padding: 8px 20px; font-size: 1.05em; text-transform: none; letter-spacing: normal; }
 .cs .cs-answer.cs-on { background: var(--cs-warn); color: var(--cs-on-warn); border-color: var(--cs-warn); }
-.cs .cs-answer:focus-visible, .cs .cs-mini:focus-visible, .cs-walkbar button:focus-visible, .cs-pathlinks a:focus-visible { outline: 2px solid var(--cs-warn); outline-offset: 2px; }
+.cs .cs-answer:focus-visible, .cs .cs-mini:focus-visible, .cs-walkbar button:focus-visible, .cs-pathlinks a:focus-visible { outline: 2px solid var(--cs-focus); outline-offset: 2px; }
 .cs-your { margin-left: 6px; font-weight: 600; }
 @media (max-width: 640px) {
   .cs-cmp { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 2px 12px; font-size: 1em; }
@@ -117,7 +119,7 @@
 .cc-item > summary::before, .cc-notes > summary::before { content: "\25B8"; width: 1em; }
 .cc-item[open] > summary::before, .cc-notes[open] > summary::before { content: "\25BE"; }
 .cc-item > summary:hover, .cc-item > summary:focus-visible, .cc-notes > summary:hover, .cc-notes > summary:focus-visible { background: var(--cs-surface); }
-.cc-item > summary:focus-visible, .cc-notes > summary:focus-visible { outline: 2px solid var(--cs-warn); outline-offset: -2px; }
+.cc-item > summary:focus-visible, .cc-notes > summary:focus-visible { outline: 2px solid var(--cs-focus); outline-offset: -2px; }
 .cc-sev { font-weight: 600; min-width: 7.5em; }
 .cc-title { flex: 1 1 380px; font-weight: 600; overflow-wrap: anywhere; }
 .cc-in { padding: 4px 16px 12px 32px; border-top: 1px solid var(--cs-border); overflow-wrap: anywhere; line-height: 1.5; }

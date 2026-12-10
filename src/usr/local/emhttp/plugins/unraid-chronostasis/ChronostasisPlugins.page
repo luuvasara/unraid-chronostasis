@@ -11,5 +11,7 @@ require_once "$cs_root/include/plugins.php";
 $cs_v = substr(md5(@md5_file("$cs_root/assets/plugins.js") . @md5_file("$cs_root/assets/chronostasis.css")), 0, 10);
 ?>
 <link rel="stylesheet" href="/plugins/unraid-chronostasis/assets/chronostasis.css?v=<?=$cs_v?>">
-<?=cc_render(cc_report(), cc_state(), cc_kb_updated())?>
-<script src="/plugins/unraid-chronostasis/assets/plugins.js?v=<?=$cs_v?>" data-csrf="<?=htmlspecialchars($var['csrf_token'] ?? '', ENT_QUOTES)?>" data-running="<?=cc_state()['running'] ? '1' : '0'?>"></script>
+<?php /* one read of the state, before the report: a scan that ends in between must not be drawn as running and polled never */
+$cs_st = cc_state(); $cs_rep = cc_report(); ?>
+<?=cc_render($cs_rep, $cs_st, cc_kb_updated())?>
+<script src="/plugins/unraid-chronostasis/assets/plugins.js?v=<?=$cs_v?>" data-csrf="<?=htmlspecialchars($var['csrf_token'] ?? '', ENT_QUOTES)?>" data-running="<?=$cs_st['running'] ? '1' : '0'?>"></script>

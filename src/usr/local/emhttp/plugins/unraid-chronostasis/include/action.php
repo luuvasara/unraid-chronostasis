@@ -79,7 +79,8 @@ if (in_array($a, ['plan', 'open', 'jobs', 'retry', 'cancel', 'putback'], true)) 
   $answers = json_decode(is_string($_POST['answers'] ?? null) ? $_POST['answers'] : '', true);
   if (!is_array($answers)) cs_out(400, ['ok' => false, 'error' => 'invalid answers']);
   $report = cs_apply_dismissed(cs_read_json(cs_path('cache') . '/report.json'), cs_read_json(cs_path('config') . '/dismissed.json'));
-  $tpls = cs_read_json(cs_path('cache') . '/templates.json');
+  $tpls = cs_read_templates(cs_read_json(cs_path('cache') . '/report.json'));
+  if ($tpls === null) cs_out(409, ['ok' => false, 'error' => 'The check data is not from one run. Press Check now.']);
   if ($a === 'plan') {
     $out = [];
     foreach (($report['apps'] ?? []) as $x) {

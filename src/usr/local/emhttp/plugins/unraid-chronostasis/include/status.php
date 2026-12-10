@@ -6,10 +6,9 @@ header('Content-Type: application/json');
 header('Cache-Control: no-store');
 header('X-Content-Type-Options: nosniff');
 $state = cs_read_json(cs_path('run') . '/state.json');
-$pid = (int)($state['pid'] ?? 0);
-$running = ($state['running'] ?? false) && $pid > 0 && file_exists("/proc/$pid");
+$st = cs_check_status($state);
 $report = cs_read_json(cs_path('cache') . '/report.json');
 $dismissed = cs_read_json(cs_path('config') . '/dismissed.json');
 if ($report) $report = cs_apply_dismissed($report, $dismissed);
-echo json_encode(['running' => $running, 'step' => $running ? ($state['step'] ?? '') : '',
-  'error' => $running ? '' : ($state['error'] ?? ''), 'report' => $report ?: null], JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
+echo json_encode(['running' => $st['running'], 'step' => $st['step'],
+  'error' => $st['error'], 'report' => $report ?: null], JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);

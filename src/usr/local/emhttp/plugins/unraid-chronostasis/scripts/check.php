@@ -124,7 +124,9 @@ foreach ($tpls as $t) {
   $apps[] = $a;
 }
 usort($apps, fn($a, $b) => strcasecmp($a['name'], $b['name']));
-$ok = cs_write_json("$cache/report.json", ['generated' => time(), 'feedUpdated' => is_string($stamp) ? $stamp : '', 'docker' => $names !== null, 'noContainer' => $noContainer, 'apps' => $apps]);
-$ok = $ok && cs_write_json("$cache/templates.json", $tplData);
+// templates.json first, report.json last, both with this run's generation (cs_read_templates)
+$gen = bin2hex(random_bytes(8));
+$ok = cs_write_json("$cache/templates.json", ['generation' => $gen, 'apps' => $tplData]);
+$ok = $ok && cs_write_json("$cache/report.json", ['generation' => $gen, 'generated' => time(), 'feedUpdated' => is_string($stamp) ? $stamp : '', 'docker' => $names !== null, 'noContainer' => $noContainer, 'apps' => $apps]);
 if (!$ok) fail("Could not write the report to $cache.");
 st('', '', false);

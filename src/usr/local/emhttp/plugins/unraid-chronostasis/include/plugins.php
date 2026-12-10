@@ -46,12 +46,7 @@ function cc_report(): ?array {
 /* Is a check running (its helper holds plugins.lock), and how did the last one end. */
 function cc_state(): array {
   $run = cs_path('run');
-  $running = false;
-  if (is_file("$run/plugins.lock") && ($fh = @fopen("$run/plugins.lock", 'r'))) {
-    $running = !flock($fh, LOCK_SH | LOCK_NB);
-    if (!$running) flock($fh, LOCK_UN);
-    fclose($fh);
-  }
+  $running = cs_lock_held("$run/plugins.lock");
   $last = cs_read_json("$run/plugins-last.json");
   $err = '';
   if (!$running && isset($last['rc']) && (int)$last['rc'] !== 0)

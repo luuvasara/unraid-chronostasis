@@ -145,7 +145,8 @@ php -r '$r=json_decode(file_get_contents($argv[1]),true); $a=$b=false; foreach($
 # shipped files name none of our own hosts: the names come from an untracked list outside the repository
 # (HOST_BLOCKLIST, one extended regex per line), never from this file; without it the check is skipped and says so
 if [ -n "${HOST_BLOCKLIST:-}" ] && [ -s "$HOST_BLOCKLIST" ]; then
-  ! grep -rniEf "$HOST_BLOCKLIST" "$HERE/src" "$HERE/README.md" "$HERE/tests/conflicts" && ok "shipped files: no own host names" || bad "shipped files name a host"
+  # a missing path must fail the check, not pass it (grep exits 2 for it, and the leading ! turned that into ok)
+  [ -f "$HERE/README.md" ] && [ -d "$HERE/src" ] && [ -d "$HERE/tests/conflicts" ] && ! grep -rniEf "$HOST_BLOCKLIST" "$HERE/src" "$HERE/README.md" "$HERE/tests/conflicts" && ok "shipped files: no own host names" || bad "shipped files name a host"
 else echo "skip shipped files host-name check: no HOST_BLOCKLIST (the pre-push privacy scan covers it)"; fi
 # knowledge base: every entry has sources, added and recheck dates
 php -r '$k=json_decode(file_get_contents($argv[1]),true); $bad=[]; foreach($k["entries"] as $e) if(empty($e["sources"])||empty($e["added"])||empty($e["recheck"])||empty($e["resolution"])||empty($e["why"])) $bad[]=$e["id"]; if($bad){echo implode(",",$bad),"\n"; exit(1);}' "$HERE/src/usr/local/emhttp/plugins/unraid-chronostasis/include/conflicts-kb.json" && ok "knowledge base: every entry has why, resolution, sources, added, recheck" || bad "knowledge base incomplete"

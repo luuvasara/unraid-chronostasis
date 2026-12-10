@@ -190,5 +190,31 @@ t(cs_drop_warnings($mx) === [], 'a form with both fields: no warning');
 putenv("CS_DOCKERHELPERS=$W/none.php");
 t(cs_drop_warnings($mx) === [], 'when the form code cannot be read, no guess');
 putenv('CS_DOCKERHELPERS');
+
+/* CodeRabbit round: a renamed finding's id names the whole pair (item 2) */
+$ren = $find('renamed', 'FROM_ADDRESS');
+$fresh(); $raw2 = ['apps' => [cs_app(cs_read_template($saved), $idx, 200)]];
+foreach ($raw2['apps'][0]['findings'] as &$ff) if ($ff['kind'] === 'renamed' && $ff['key'] === $ren['key']) $ff['fromKey'] .= '_OTHER'; unset($ff);
+$rep2 = cs_apply_dismissed($raw2, []); $ren2 = null; foreach ($rep2['apps'][0]['findings'] as $ff) if ($ff['kind'] === 'renamed' && $ff['key'] === $ren['key']) $ren2 = $ff;
+t($ren2 !== null && $ren2['id'] !== $ren['id'], 'the same new key paired with another saved key is another finding: an old answer finds nothing');
+t(cs_upgrade_ops($rep2['apps'][0], [['id' => $ren['id'], 'type' => 'renamed']])['renames'] === [], 'an answer given for the first pair is not applied to the second');
+/* a Path is never the same field as a Variable (item 10); control: two Variables still pair */
+$a3 = $a; $a3['findings'][] = ['id' => 'yp0000000000000', 'kind' => 'yours', 'key' => '/yourdata', 'type' => 'Path', 'label' => '/yourdata'];
+$lf = $find('new', 'LOG_FORMAT');
+t(cs_upgrade_ops($a3, [['id' => $lf['id'], 'type' => 'same', 'other' => 'yp0000000000000']])['renames'] === [], 'same: a saved Path is not paired with a new Variable');
+t(cs_upgrade_ops($a, [['id' => $find('new', 'MOVIES_DIR')['id'], 'type' => 'same', 'other' => $find('yours', 'MOVIE_DIR')['id']]])['renames'] !== [], 'control: a Variable pairs with a Variable');
+/* an upgrade that cannot be recorded does not open the form (item 11); control: the same call with a writable job file opens */
+$fresh();
+$r = cs_upgrade_open($report()['apps'][0], $tpl, $answers);
+t(!empty($r['url']), 'control: with a writable job file the form opens');
+$fresh(); mkdir(cs_jobs_file());
+$r = cs_upgrade_open($report()['apps'][0], $tpl, $answers);
+t(empty($r['url']) && !empty($r['error']), 'job file cannot be written: no form address, an error');
+t(glob(cs_jobs_file() . '.*') === [], 'and no temporary file is left behind');
+rmdir(cs_jobs_file()); $fresh();
+$fresh();
+/* a double-quoted $ or backtick is expanded by the shell Unraid uses, so the recheck must not run it (item 12) */
+t(cs_split_args('--label "x=$HOME"') === null && cs_split_args('--label "x=`id`"') === null, 'extra parameters: $ and a backtick inside double quotes are not run');
+t(cs_split_args('--label "x=\$HOME"') === ['--label', 'x=$HOME'] && cs_split_args("--label 'x=\$HOME'") === ['--label', 'x=$HOME'], 'extra parameters: an escaped or single-quoted $ stays literal');
 echo "$n tests, " . ($fail ? 'FAILED' : 'all passed') . "\n";
 exit($fail);

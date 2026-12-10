@@ -12,6 +12,7 @@ require_once __DIR__ . '/lib.php';
 
 const CS_REG_TTL = 21600;       // seconds a stored answer is used
 const CS_REG_TIMEOUT = 5;       // seconds per request
+const CS_REG_BUDGET = 60;       // seconds for all the images of one check
 const CS_REG_ACCEPT = 'Accept: application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.docker.distribution.manifest.v2+json, application/vnd.oci.image.manifest.v1+json';
 
 /* Docker's own reading of an image reference: the first part is a registry when it has a dot or a colon or is
@@ -133,21 +134,26 @@ function cs_image_state(string $image, array $logins, ?callable $get = null): st
   return 'unknown';
 }
 
-/* States of several images, from the 6-hour store where possible. $now and $get exist for the tests. */
-function cs_image_states(array $images, ?callable $get = null, ?int $now = null): array {
+/* States of several images, from the 6-hour store where possible. One check asks for at most $budget seconds in all
+ * (an image takes up to 15 s, a registry outage would otherwise keep Check now busy for as many times as there are
+ * images): an image not reached gets 'unknown' and is not stored, so the next check asks for it. $now, $get and
+ * $budget exist for the tests. */
+function cs_image_states(array $images, ?callable $get = null, ?int $now = null, float $budget = CS_REG_BUDGET): array {
   $now = $now ?? time();
+  $deadline = microtime(true) + $budget;
   $file = cs_path('cache') . '/registry-state.json';
-  $store = cs_read_json($file); $logins = null; $out = []; $changed = false;
+  $store = cs_read_json($file); $logins = null; $out = []; $changed = false; $skipped = [];
   foreach (array_unique(array_filter(array_map('strval', $images), 'strlen')) as $img) {
     $s = $store[$img] ?? null;
     if (is_array($s) && in_array($s['state'] ?? '', ['ok', 'unavailable', 'unknown'], true) && $now - (int)($s['at'] ?? 0) < CS_REG_TTL) { $out[$img] = $s['state']; continue; }
+    if (microtime(true) >= $deadline) { $out[$img] = 'unknown'; $skipped[$img] = true; continue; }
     $logins = $logins ?? cs_registry_logins();
     $out[$img] = cs_image_state($img, $logins, $get);
     $store[$img] = ['state' => $out[$img], 'at' => $now]; $changed = true;
   }
   if ($changed) {
     foreach ($store as $k => $s) if (!is_array($s) || $now - (int)($s['at'] ?? 0) >= CS_REG_TTL) unset($store[$k]);
-    foreach ($out as $k => $v) $store[$k] = ['state' => $v, 'at' => $store[$k]['at'] ?? $now];
+    foreach ($out as $k => $v) if (!isset($skipped[$k])) $store[$k] = ['state' => $v, 'at' => $store[$k]['at'] ?? $now];
     cs_write_json($file, $store);
   }
   return $out;
