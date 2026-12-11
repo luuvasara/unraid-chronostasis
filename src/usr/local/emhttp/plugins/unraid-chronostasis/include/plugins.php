@@ -31,7 +31,7 @@ const CC_CHECKS = [
   ['Drivers', 'driver settings in /boot/config/modprobe.d that two plugins share or set twice.', 'two Realtek driver plugins and one blacklist file.'],
   ['Same setting', 'two plugins that set the same system setting, with the values they set.', 'CPU governor set by two tweak plugins.'],
   ['Schedules', 'jobs of plugins that start at the same minute (through Timetable when it is installed).', 'two backups at 03:00.'],
-  ['Flash writes', 'plugins that wrote to the flash drive in the last hour.', 'a plugin keeping a database on /boot.'],
+  ['Flash writes', 'plugins that wrote to the flash drive in the hour before the check.', 'a plugin keeping a database on /boot.'],
   ['Leftovers', 'packages in /boot/extra, packages of plugins no longer installed, plugins Unraid did not install at boot.', 'a .plg in plugins-error.'],
   ['Ports', 'two plugins set to the same port in their settings.', 'two plugins on port 8080.'],
 ];
@@ -69,7 +69,10 @@ function cc_source(array $s): string {
   return $out;
 }
 
-function cc_render(?array $r, array $state, string $kbNow): string {
+function cc_render(?array $r, array $state, string $kbNow, ?int $now = null): string {
+  $now ??= (int)(getenv('CS_NOW') ?: time());   // times in the report are written out as of now (cs_fact), not as of the check; CS_NOW for the tests
+  $age = $r ? cs_age((string)($r['time'] ?? ''), $now) : '';
+  $old = $r && ($t = strtotime((string)($r['time'] ?? ''))) !== false && $now - $t > 86400;
   ob_start();
   $count = $r ? array_count_values(array_map(fn($f) => (string)($f['severity'] ?? ''), $r['findings'])) : [];
   $due = $r ? array_flip(array_map('strval', $r['kbDue'] ?? [])) : [];
@@ -85,7 +88,7 @@ function cc_render(?array $r, array $state, string $kbNow): string {
       <span class="cs-headline">Checking plugins...</span> <span class="cs-muted">This page updates when the check is done.</span>
 <?php elseif ($r): ?>
       <span class="cs-headline"><?=count($r['findings']) ? count($r['findings']) . ' finding' . (count($r['findings']) === 1 ? '' : 's') : 'Nothing found'?></span>
-      <span class="cs-muted">Checked <?=cc_h(date('Y-m-d H:i', strtotime((string)($r['time'] ?? '')) ?: 0))?> · <?=(int)($r['plugins'] ?? 0)?> plugins · Unraid <?=cc_h($r['unraid'] ?? '?')?> · knowledge base of <?=cc_h($r['kbUpdated'] ?? '?')?></span>
+      <span class="cs-muted">Checked <?=cc_h(date('Y-m-d H:i', strtotime((string)($r['time'] ?? '')) ?: 0))?><?=$age !== '' ? ' (' . cc_h($age) . ' ago)' : ''?> · <?=(int)($r['plugins'] ?? 0)?> plugins · Unraid <?=cc_h($r['unraid'] ?? '?')?> · knowledge base of <?=cc_h($r['kbUpdated'] ?? '?')?></span>
 <?php else: ?>
       <span class="cs-headline">Not checked yet</span> <span class="cs-muted">Press Check now. It reads plugin files and the Community Applications list already on this server.</span>
 <?php endif; ?>
@@ -104,6 +107,12 @@ function cc_render(?array $r, array $state, string $kbNow): string {
     <p><button type="button" id="cc-share-copy" title="Copies the text above to the clipboard.">Copy</button> <span id="cc-share-msg" role="status"></span></p>
   </div>
 <?php if ($r): ?>
+<?php if ($old): ?>
+  <p class="cc-note">This report is <?=cc_h($age)?> old. Schedules, files written to the flash drive and installed plugins may have changed since; press Check now to see them as they are.</p>
+<?php endif; ?>
+<?php if ((int)($r['schema'] ?? 1) < 2): ?>
+  <p class="cc-note">This report was made by an earlier version of Chronostasis, which wrote times as they were at the check (ex. "54 min ago", "next Thu"). Press Check now for times that stay right.</p>
+<?php endif; ?>
 <?php if ($kbNow !== '' && ($r['kbUpdated'] ?? '') !== $kbNow): ?>
   <p class="cc-note">This report was made with the knowledge base of <?=cc_h($r['kbUpdated'] ?? '?')?>; this version of Chronostasis has the one of <?=cc_h($kbNow)?>. Press Check now for the current text.</p>
 <?php endif; ?>
@@ -146,7 +155,7 @@ function cc_render(?array $r, array $state, string $kbNow): string {
     </summary>
     <div class="cc-in">
       <h3>What was found</h3>
-      <ul><?php foreach (($f['facts'] ?? []) as $x): ?><li><?=cc_h($x)?></li><?php endforeach; ?></ul>
+      <ul><?php foreach (($f['facts'] ?? []) as $x): ?><li><?=cc_h(cs_fact($x, $now))?></li><?php endforeach; ?></ul>
 <?php if (!empty($f['why'])): ?>
       <h3>Why it matters</h3>
       <p><?=cc_h($f['why'])?></p>

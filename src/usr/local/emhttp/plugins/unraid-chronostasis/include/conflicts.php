@@ -470,7 +470,8 @@ final class CcScan
     unset($f);
     $kbOld = [];
     foreach ($this->kb['entries'] ?? [] as $e) if (($e['recheck'] ?? '9999') < date('Y-m-d', $this->now)) $kbOld[] = $e['id'];
-    return ['schema' => 1, 'time' => date('c', $this->now), 'unraid' => $this->unraidVersion(),
+    // schema 2 (2026.12.11c): times in facts are {{at:unix time}}, written out when the page is shown
+    return ['schema' => 2, 'time' => date('c', $this->now), 'unraid' => $this->unraidVersion(),
       'plugins' => count($this->plugins()), 'kbUpdated' => $this->kb['updated'] ?? '', 'kbDue' => $kbOld,
       'findings' => $this->findings, 'notes' => $this->notes, 'list' => $this->pluginList(), 'fcpPointers' => array_values($this->pointers)];
   }
@@ -1214,18 +1215,29 @@ final class CcScan
       $jobs = $c['jobs'];
       TtAnalyse::prepare($jobs);
       $w = array_values(TtAnalyse::warnings($jobs, $this->now, 7, $c['context']));
-      $byId = [];
-      foreach ($jobs as $j) $byId[$j['id']] = $j['title'] ?? $j['id'];
-      // overlaps only (two or more jobs); Timetable's other advice (array autostart, parity repeats) is not a plugin conflict
-      $w = array_values(array_filter($w, fn($x) => is_array($x) && count(array_unique($x['jobs'] ?? [])) >= 2));
+      $byId = []; $gone = [];
+      foreach ($jobs as $j) {
+        $byId[$j['id']] = $j['title'] ?? $j['id'];
+        if ($this->ttGone($j)) $gone[$j['id']] = true;
+      }
+      // overlaps only: two or more jobs and a rule Timetable gives to jobs that run at the same time. Its other advice
+      // names several jobs too but is no overlap (array-manual: "the array does not start by itself" lists every job that
+      // needs the array; mover-blocked-by-check, duplicate, stale-live, s3-sleep: unraid-timetable include/Analyse.php).
+      // A warning on a scrub or balance of a pool that is gone is left out (an older Timetable still listed those).
+      $w = array_values(array_filter($w, fn($x) => is_array($x) && in_array($x['rule'] ?? '', self::TT_OVERLAP, true)
+        && count(array_unique($x['jobs'] ?? [])) >= 2 && !array_filter((array)$x['jobs'], fn($id) => isset($gone[$id]))));
       usort($w, fn($a, $b) => [($a['sev'] ?? '') === 'warning' ? 0 : 1, -($a['count'] ?? 0)] <=> [($b['sev'] ?? '') === 'warning' ? 0 : 1, -($b['count'] ?? 0)]);
-      $facts = [];
+      // times are stored as {{at:unix time}} and written out when the page is shown (cs_fact in lib.php): a weekday or
+      // "N min ago" written at check time is wrong a day later
+      $ver = $this->plugins()['unraid-timetable']['version'] ?? '';
+      $facts = ['from Timetable' . ($ver !== '' ? ' ' . self::clean($ver, 40) : '') . ', for the 7 days after the check of {{at:' . $this->now . '}}'];
       foreach (array_slice($w, 0, 6) as $x) {
         $jobsTxt = implode(' + ', array_map(fn($id) => self::clean($byId[$id] ?? $id, 60), array_slice(array_unique($x['jobs']), 0, 4)));
-        $facts[] = self::clean($x['title'] ?? $x['rule'], 160) . " [$jobsTxt]" . (($x['count'] ?? 0) > 1 ? ", {$x['count']} times" : '') . (isset($x['window'][0]) ? ', next ' . date('D H:i', (int)$x['window'][0]) : '');
+        $facts[] = self::clean($x['title'] ?? $x['rule'], 160) . " [$jobsTxt]" . (($x['count'] ?? 0) > 1 ? ", {$x['count']} times" : '') . (isset($x['window'][0]) ? ', first {{at:' . (int)$x['window'][0] . '}}' : '');
       }
       if (count($w) > 6) $facts[] = (count($w) - 6) . ' more: Settings, Timetable';
-      if ($w) $this->add('cron', 'notice', 'cron-timetable', count($w) . ' schedule overlaps in the next 7 days (from Timetable)', $facts, 'cron-overlap');
+      if ($gone) $this->notes[] = 'Schedules: ' . count($gone) . ' scrub or balance job(s) of a pool or array disk that is gone, or that has another file system now, left out of the overlaps';
+      if ($w) $this->add('cron', 'notice', 'cron-timetable', count($w) . ' schedule overlap' . (count($w) === 1 ? '' : 's') . ' in the 7 days after the check (from Timetable)', $facts, 'cron-overlap');
       return;
     }
     // without Timetable: the same start minute in .cron files of two different plugins (update_cron:6-16 joins them)
@@ -1240,6 +1252,38 @@ final class CcScan
       $this->add('cron', 'info', "cron-$when", count($by) . " plugins start a job at $hm, $days", array_map(fn($n) => "$n: {$by[$n]}", array_keys($by)), 'cron-overlap');
     }
     if (!$at) $this->notes[] = 'Schedules: install Timetable for overlap warnings that know how long jobs run.';
+  }
+
+  /* Timetable rules for jobs that run at the same time (unraid-timetable include/Analyse.php pairRule, overlaps, warnings). */
+  private const TT_OVERLAP = ['app-overlap', 'app-stopped', 'backup-mover', 'backup-parity', 'cluster', 'containers-twice', 'mover-mover',
+    'mover-parity', 'overlap-any', 'parity-parity', 'pool-backup', 'pool-mover', 'pool-pool', 'same-start', 'scrub-balance', 'scrub-parity', 'trim-parity'];
+
+  /* A scrub or balance of a pool or array disk that is known to be gone (no /boot/config/pools/<name>.cfg; an array disk
+   * with no slot or an empty one in disks.ini) or that has another file system now (a btrfs balance of a disk that is xfs):
+   * Timetable leaves these out itself since 2026.12.11a (include/Collect.php poolJob, deviceGone); an older one listed them.
+   * When the files are not there it is not known, and the job stays. */
+  private function ttGone(array $j): bool
+  {
+    $name = (string)($j['pool'] ?? '');
+    if (($j['category'] ?? '') !== 'pool' || $name === '' || !preg_match('/^[A-Za-z0-9_.-]{1,40}$/', $name)) return false;
+    $want = str_contains((string)($j['command'] ?? ''), 'zfs_scrub') ? 'zfs' : 'btrfs';
+    $ini = $this->read('/var/local/emhttp/disks.ini');
+    $disks = $ini !== null ? (@parse_ini_string($ini, true, INI_SCANNER_RAW) ?: []) : null;
+    $fs = null;
+    if (preg_match('/^disk\d+$/', $name)) {
+      if ($disks === null) return false;
+      $d = $disks[$name] ?? null;
+      if (!is_array($d) || str_starts_with((string)($d['status'] ?? ''), 'DISK_NP')) return true;
+      $fs = (string)($d['fsType'] ?? '');
+    } else {
+      if (!is_dir($this->p('/boot/config/pools'))) return false;
+      $cfg = $this->read("/boot/config/pools/$name.cfg");
+      if ($cfg === null) return true;
+      $fs = (string)($disks[$name]['fsType'] ?? (preg_match('/^\s*diskFsType\s*=\s*"?([^"\r\n]*)/m', $cfg, $m) ? $m[1] : ''));
+    }
+    $fs = strtolower(trim($fs));
+    if (str_starts_with($fs, 'luks:')) $fs = substr($fs, 5);
+    return preg_match('/^[a-z0-9]{2,12}$/', $fs) && $fs !== 'auto' && $fs !== $want;
   }
 
   /* ---------- 11. files on the flash drive written recently ---------- */
@@ -1273,7 +1317,8 @@ final class CcScan
       $hour = array_filter($files, fn($x) => $x[1] < 3600);
       $db = array_filter($files, fn($x) => preg_match('/\.(sqlite3?|db|log|journal|wal|rrd)$/i', $x[0]) && $x[1] < 3600);
       if (!$db && count($hour) < 3) continue;
-      $this->add('flash', 'notice', "flash-$owner", "$owner wrote to the flash drive in the last hour", array_map(fn($x) => "/boot{$x[0]}, " . intdiv($x[1], 60) . ' min ago', array_slice($hour ?: $files, 0, 6)), 'flash-writer');
+      // the time of the write, not its age: the age is worked out when the page is shown (cs_fact in lib.php)
+      $this->add('flash', 'notice', "flash-$owner", "$owner wrote to the flash drive in the hour before the check", array_map(fn($x) => "/boot{$x[0]}, written {{at:" . ($this->now - $x[1]) . '}}', array_slice($hour ?: $files, 0, 6)), 'flash-writer');
     }
     // whole-device counter since boot: /proc/diskstats field 10 = sectors written
     foreach ($this->lines('/proc/mounts') as $l) {

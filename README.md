@@ -102,7 +102,7 @@ What it looks at:
 - Unraid files that plugins change, and whether a file is changed now
 - Two plugins that set the same system setting, driver settings in `/boot/config/modprobe.d`, two packages with the same file
 - Jobs that start at the same minute (with [Timetable](https://github.com/luuvasara/unraid-timetable) installed, its own overlap warnings)
-- Writes to the flash drive in the last hour, two plugins on one port, leftovers in `/boot/extra` and `plugins-error`, and how many plugins poll drives for SMART data
+- Writes to the flash drive in the hour before the check, two plugins on one port, leftovers in `/boot/extra` and `plugins-error`, and how many plugins poll drives for SMART data
 - Unraid's own files that a plugin's package replaces, and such a file missing after the package was removed: Unraid lists no owner for most of its files, so a removal deletes them until a reboot
 - A package that two plugins bring, where removing one plugin takes it from the other; perl modules built for another perl than the server's; pip that installs for another python3 than the one that runs
 - Owner and mode of `/`, `/usr` and other system folders: sshd refuses key logins when they are not root-only, and some plugin packages change them when installed

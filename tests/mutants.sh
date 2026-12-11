@@ -39,12 +39,22 @@ if [ "$SUITE" = plugins ]; then
   mutant no-post-only "$P/include/action.php" "if ((\$_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') cs_out(405" "if (false) cs_out(405" plugins
   mutant no-lock "$P/scripts/chronostasis" 'flock -n 9 || { echo "A plugin check is already running."; exit 3; }' 'true' plugins
   mutant button-stays-on "$P/assets/plugins.js" "    check.disabled = true;" "    check.disabled = false;" plugins
-  mutant state-not-running "$P/include/plugins.php" "\$running = !flock(\$fh, LOCK_SH | LOCK_NB);" "\$running = false; flock(\$fh, LOCK_SH | LOCK_NB);" plugins
+  mutant state-not-running "$P/include/lib.php" "\$held = !flock(\$fh, LOCK_SH | LOCK_NB);" "\$held = false; flock(\$fh, LOCK_SH | LOCK_NB);" plugins
   mutant kb-gate-no-recheck "tests/kb-gate.php" "&& \$e['recheck'] < \$today)" "&& false)" unit
   mutant kb-gate-no-private "tests/kb-gate.php" "if (preg_match_all(\$local, \$raw, \$m))" "if (false && preg_match_all(\$local, \$raw, \$m))" unit
   mutant heuristic-back "$P/include/conflicts.php" "  private function fuseLayers(): void" "  private const H = 'heuristic';
   private function fuseLayers(): void" unit
   mutant private-note-shipped "$P/include/plugins.php" "/* unraid-chronostasis: the Plugins tab." "/* see notes/DESIGN.md:12. unraid-chronostasis: the Plugins tab." unit
+  # 2026.12.11c (audit T2): overlaps only, gone pools left out, times written out when the page is shown
+  mutant overlap-by-count "$P/include/conflicts.php" "is_array(\$x) && in_array(\$x['rule'] ?? '', self::TT_OVERLAP, true)" "is_array(\$x)" unit
+  mutant gone-pools-kept "$P/include/conflicts.php" "if (\$this->ttGone(\$j)) \$gone[\$j['id']] = true;" "" unit
+  mutant other-fs-kept "$P/include/conflicts.php" "return preg_match('/^[a-z0-9]{2,12}\$/', \$fs) && \$fs !== 'auto' && \$fs !== \$want;" "return false;" unit
+  mutant weekday-at-check "$P/include/conflicts.php" "', first {{at:' . (int)\$x['window'][0] . '}}'" "', next ' . date('D H:i', (int)\$x['window'][0])" unit
+  mutant age-at-check "$P/include/conflicts.php" "\"/boot{\$x[0]}, written {{at:\" . (\$this->now - \$x[1]) . '}}'" "\"/boot{\$x[0]}, \" . intdiv(\$x[1], 60) . ' min ago'" unit
+  mutant facts-raw "$P/include/plugins.php" "cc_h(cs_fact(\$x, \$now))" "cc_h(\$x)" unit
+  mutant no-old-report-note "$P/include/plugins.php" "\$old = \$r && (\$t = strtotime" "\$old = false && (\$t = strtotime" unit
+  mutant script-facts-raw "$P/scripts/conflicts.php" "cs_fact(\$x, time())" "\$x" unit
+  mutant future-age "$P/include/lib.php" "if (\$t === false || \$t > \$now + 60) return '';" "if (\$t === false) return '';" unit
 elif [ "$SUITE" = conflicts ]; then
   [ -n "$FX" ] && [ -n "$FEED" ] || { echo "usage: mutants.sh conflicts FIXTURES FEED"; exit 2; }
   mutant reads-mnt "$P/include/conflicts.php" "  private function cron(): void

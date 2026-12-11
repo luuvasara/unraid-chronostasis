@@ -2,12 +2,12 @@
 <!DOCTYPE PLUGIN [
   <!ENTITY name      "unraid-chronostasis">
   <!ENTITY author    "Chronostasis project">
-  <!ENTITY version   "2026.12.11b">
+  <!ENTITY version   "2026.12.11c">
   <!ENTITY gitURL    "https://raw.githubusercontent.com/luuvasara/unraid-chronostasis/main">
   <!ENTITY pluginURL "&gitURL;/&name;.plg">
   <!ENTITY pkg       "&name;-&version;-x86_64-1.txz">
   <!ENTITY pkgURL    "&gitURL;/packages/&pkg;">
-  <!ENTITY md5       "dcc1f01bd899e6f4db1be5764c2a38a0">
+  <!ENTITY md5       "3b474c2d3341caf822a1ea1dd6b33e7f">
 ]>
 <!-- Compares saved Docker templates with Community Applications and helps upgrade them through Unraid's form.
      Bump &version; on EVERY change (YYYY.MM.DD plus an optional letter); build.sh fills in &md5; and makes CHANGELOG.md from <CHANGES>, the one place to write the changes.
@@ -16,6 +16,11 @@
         launch="Settings/Chronostasis" pluginURL="&pluginURL;" support="https://github.com/luuvasara/unraid-chronostasis/issues">
 
 <CHANGES>
+###2026.12.11c
+- Fix: the Plugins tab wrote times as they were at the check: "next Thu 00:30" for a Timetable overlap and "54 min ago" for a flash write still said that two days later. The check now stores the time, and the page writes it out when you look, with its date and age, ex. "written Thu 2026-12-10 00:22 (42 h ago)". The header says how old the report is, and a report older than a day says that schedules, flash writes and plugins may have changed since. A report from an earlier version says its times are as they were at the check.
+- Fix: "schedule overlaps (from Timetable)" listed advice that is not an overlap, ex. "The array does not start by itself after a reboot", which names every job that needs the array. Only Timetable's overlap findings are counted now.
+- Fix: with a Timetable from before 2026.12.11a, overlaps with a scrub or balance of a pool that is gone, or of a disk that has another file system now (a btrfs balance of an xfs disk), were listed. They are left out, and a note counts them.
+- The Timetable finding names the Timetable version and the check it comes from, and the flash finding says "in the hour before the check".
 ###2026.12.11b
 - Fix: a check that ended while the page asked for its state could be shown as "The last check stopped without finishing." The page now asks the lock first and reads the state after it. A check that starts in between shows as running.
 - Fix: a check that ended at once (for example with no feed) had its own error replaced by "Starting", so the page said it stopped without finishing. "Starting" is now written before the check runs.

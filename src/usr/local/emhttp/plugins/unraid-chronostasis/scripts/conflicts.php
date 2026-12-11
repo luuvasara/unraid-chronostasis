@@ -6,6 +6,7 @@
  * Exit 0 on a finished scan (the findings are the result); 1 when --out cannot be written; 2 on bad arguments. */
 ini_set('memory_limit', '768M');   // the CA feed is about 23 MB of JSON, as in check.php
 require_once dirname(__DIR__) . '/include/conflicts.php';
+require_once dirname(__DIR__) . '/include/lib.php';
 
 $o = getopt('', ['json', 'out:', 'root:', 'only:', 'kb:', 'now:']);
 if ($o === false) exit(2);
@@ -22,7 +23,7 @@ if (isset($o['json'])) { echo json_encode($r, JSON_PRETTY_PRINT | JSON_UNESCAPED
 printf("Plugin conflicts: %d plugins, Unraid %s, knowledge base %s, %d findings\n", $r['plugins'], $r['unraid'] ?: '?', $r['kbUpdated'], count($r['findings']));
 foreach ($r['findings'] as $f) {
   printf("\n%-7s [%s] %s\n", strtoupper($f['severity']), $f['class'], $f['title']);
-  foreach ($f['facts'] as $x) echo "        - $x\n";
+  foreach ($f['facts'] as $x) echo "        - " . cs_fact($x, time()) . "\n";
   if ($f['kb']) echo "        knowledge base: {$f['kb']}\n";
 }
 foreach ($r['notes'] as $n) echo "\nnote: $n\n";

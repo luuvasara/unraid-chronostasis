@@ -21,7 +21,7 @@ $f = [
   $mk('runtime', 'warning', 'python3-missing', 'python3 is missing, and 2 installed plugins use it', ['no python3 in /usr/local/sbin, /usr/local/bin, /usr/sbin, /sbin, /usr/bin, /bin', 'used by disk.talkers', 'used by docker.page.speedup'], 'runtime-missing'),
   $mk('feed', 'notice', 'disk.talkers-requires-deprecated', 'Disk Talkers asks for Python 3 for UNRAID, which is deprecated', ['feed entry: Disk Talkers (https://raw.githubusercontent.com/silkyclouds/unraid-disk-talkers/main/disk.talkers.plg)', 'requires: Python 3 for UNRAID (6.11+)'], 'ca-requires-deprecated'),
   $mk('patch', 'notice', 'patch-/usr/local/emhttp/plugins/dynamix.docker.manager/include/DockerClient.php', "docker.page.speedup changes Unraid's DockerClient.php", ['file: /usr/local/emhttp/plugins/dynamix.docker.manager/include/DockerClient.php', 'docker.page.speedup: /var/log/plugins/docker.page.speedup.plg:164 (patches)', 'changed now: backup copy /usr/local/emhttp/plugins/dynamix.docker.manager/include/DockerClient.php.dpspeedup.orig'], null),
-  $mk('flash', 'notice', 'flash-example.private-plugin', 'example.private-plugin wrote to the flash drive in the last hour', ['/boot/config/plugins/example.private-plugin/data.db, 3 min ago'], 'flash-writer'),
+  $mk('flash', 'notice', 'flash-example.private-plugin', 'example.private-plugin wrote to the flash drive in the hour before the check', ['/boot/config/plugins/example.private-plugin/data.db, written {{at:1796631120}}'], 'flash-writer'),
   $mk('leftover', 'info', 'err-example.private-plugin.plg', 'example.private-plugin.plg is in plugins-error: Unraid did not install it at boot', ['/boot/config/plugins-error/example.private-plugin.plg'], 'plugins-error'),
   $mk('smart', 'info', 'smart-several', '2 installed plugins can ask drives for SMART data or power state, besides Unraid itself: fix.common.problems, unassigned.devices', ['fix.common.problems: 2 call(s) of smartctl/hdparm in its code', 'unassigned.devices: 2 call(s) of smartctl/hdparm in its code'], null),
   $mk('feed', 'info', 'example.evil-cacomment', 'Community Applications has a note on <img src=x onerror="document.documentElement.dataset.pwned=1">EVILTITLE', ['CA comment: <script>document.documentElement.dataset.pwned=1</script>EVILFACT', 'project javascript:document.documentElement.dataset.pwned=1'], 'ca-comment'),
@@ -36,13 +36,23 @@ foreach (['unwake' => '2026.11.30', 'dynamix.cache.dirs' => '2026.10.01', 'disk.
           'fix.common.problems' => '2026.11.20', 'unassigned.devices' => '2026.11.25', 'example.oldtool' => '2020.01.01',
           'example.evil' => '1.0', 'example.private-plugin' => '2026.12.01'] as $n => $v)
   $list[] = ['name' => $n, 'version' => $v, 'public' => isset($pub[$n])];
-$base = ['schema' => 1, 'time' => '2026-12-07T10:15:00+02:00', 'unraid' => '7.4.1', 'plugins' => count($list), 'kbUpdated' => $kb['updated'], 'kbDue' => []];
+// times in facts are {{at:unix time}}, written out as of CS_NOW (plugins-test.sh: 2026-12-07 10:45, 30 min after the check)
+$base = ['schema' => 2, 'time' => '2026-12-07T10:15:00+02:00', 'unraid' => '7.4.1', 'plugins' => count($list), 'kbUpdated' => $kb['updated'], 'kbDue' => []];
 $w = fn($name, $r) => file_put_contents("$out/$name.json", json_encode($r, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . "\n");
 @mkdir($out, 0777, true);
 $w('report', $base + ['findings' => $f, 'list' => $list, 'notes' => [
   'flash: 12 file(s) written in the last day by Unraid itself (its own settings folders), not counted',
   'Schedules: install Timetable for overlap warnings that know how long jobs run.']]);
 $w('clear', ['plugins' => 3] + $base + ['findings' => [], 'list' => array_slice($list, 4, 3), 'notes' => []]);
+// a report from the version before 2026.12.11c (times written at the check), looked at 41 h later
+$w('stale', ['schema' => 1, 'time' => '2026-12-05T17:45:00+02:00'] + $base + ['findings' => [
+  $mk('cron', 'notice', 'cron-timetable', '3 schedule overlaps in the next 7 days (from Timetable)', ['The array does not start by itself after a reboot [Balance, pool example-gone (btrfs)], 16 times', 'Appdata backup stops containers while Mover runs [Appdata backup + Mover], 7 times, next Thu 04:30'], 'cron-overlap'),
+  array_replace($f[5], ['title' => 'example.private-plugin wrote to the flash drive in the last hour', 'facts' => ['/boot/config/plugins/example.private-plugin/data.db, 3 min ago']])], 'list' => $list, 'notes' => []]);
+// the same check made by 2026.12.11c: times stored, written out when the page is shown, overlaps only
+$at = fn(string $t) => '{{at:' . strtotime($t) . '}}';
+$w('tt', ['time' => '2026-12-05T17:45:00+02:00'] + $base + ['findings' => [
+  $mk('cron', 'notice', 'cron-timetable', '2 schedule overlaps in the 7 days after the check (from Timetable)', ['from Timetable 2026.12.11d, for the 7 days after the check of ' . $at('2026-12-05T17:45:00+02:00'), 'Appdata backup stops containers while Mover runs [Appdata backup + Mover], 7 times, first ' . $at('2026-12-06T04:30:00+02:00'), 'Mover overlaps Scrub, pool example-fast (btrfs) [Mover + Scrub, pool example-fast (btrfs)], 2 times, first ' . $at('2026-12-08T22:00:00+02:00')], 'cron-overlap'),
+  array_replace($f[5], ['facts' => ['/boot/config/plugins/example.private-plugin/data.db, written ' . $at('2026-12-05T17:42:00+02:00')]])], 'list' => $list, 'notes' => ['Schedules: 2 scrub or balance job(s) of a pool or array disk that is gone, or that has another file system now, left out of the overlaps']]);
 $w('oldkb', ['kbUpdated' => '2026-11-01', 'kbDue' => ['unwake-cachedirs']] + $base + ['findings' => [$f[1]], 'list' => $list, 'notes' => []]);
 // 2026.12.07b: the F38-F41 and F47 detections, shaped as the clash set of tests/conflicts gives them, and two checks
 // Fix Common Problems runs itself (pointers instead of findings)
@@ -60,4 +70,4 @@ unset($x);
 $w('clash', $base + ['unraid' => '7.4.0', 'findings' => $c, 'list' => $list, 'notes' => [], 'fcpPointers' => [
   ['check' => 'blacklistedPluginsInstalled', 'fcp' => '2026.10.12', 'titles' => ['example.oldtool is blacklisted in Community Applications'], 'covers' => []],
   ['check' => 'pluginNotCompatible', 'fcp' => '2026.10.12', 'titles' => ['example.oldtool is marked for Unraid 6.12.99 or older; this server runs 7.4.0'], 'covers' => []]]]);
-echo "wrote report.json (" . count($f) . " findings), clear.json, oldkb.json, clash.json to $out\n";
+echo "wrote report.json (" . count($f) . " findings), clear.json, stale.json, tt.json, oldkb.json, clash.json to $out\n";

@@ -90,3 +90,22 @@ function cs_template_text(string $file): ?string {
   if (!is_string($raw) || $raw === '' || strlen($raw) > CS_MAX_TEMPLATE || stripos($raw, '<!DOCTYPE') !== false || stripos($raw, '<!ENTITY') !== false) return null;
   return $raw;
 }
+/* A time as a date and its age as of now, ex. "Wed 2026-12-10 00:47 (41 h ago)" or "Thu 2026-12-11 04:30 (in 10 h)":
+ * worked out when the page is shown, so a report from yesterday does not say "next Thu" or "54 min ago". */
+function cs_when(int $t, int $now): string {
+  $d = $now - $t; $a = abs($d);
+  $age = $a < 60 ? 'now' : ($a < 5400 ? intdiv($a + 30, 60) . ' min' : ($a < 172800 ? intdiv($a + 1800, 3600) . ' h' : intdiv($a + 43200, 86400) . ' days'));
+  return date('D Y-m-d H:i', $t) . ' (' . ($age === 'now' ? 'now' : ($d >= 0 ? "$age ago" : "in $age")) . ')';
+}
+/* A finding's fact as text: each {{at:unix time}} the check stored becomes cs_when() of now. */
+function cs_fact($x, int $now): string {
+  return (string)preg_replace_callback('/\{\{at:(\d{1,12})\}\}/', fn($m) => cs_when((int)$m[1], $now), (string)$x);
+}
+/* How old a report is, in words, ex. "41 h"; '' when its time cannot be read. */
+function cs_age(string $iso, int $now): string {
+  $t = strtotime($iso);
+  // a report stamped later than now (the clock was set back since) has no age to show
+  if ($t === false || $t > $now + 60) return '';
+  $a = max(0, $now - $t);
+  return $a < 5400 ? intdiv($a + 30, 60) . ' min' : ($a < 172800 ? intdiv($a + 1800, 3600) . ' h' : intdiv($a + 43200, 86400) . ' days');
+}

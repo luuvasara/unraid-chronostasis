@@ -23,8 +23,8 @@ scenario() {
   printf 'csrf_token="TOKEN123"\n' >"$R/var.ini"
   [ -n "$report" ] && cp "$report" "$R/cache/plugins.json"
   env THEME="$theme" WEBROOT="$WR" WEBGUI= CS_VARINI="$R/var.ini" CS_CACHE="$R/cache" CS_RUN="$R/run" CS_CONFIG="$R/config" \
-    CS_SCRIPT="$script" CS_PLUGIN_VERSION=2026.12.07a CS_UNRAID_VERSION=7.4.1 AXE_JS="$AXE" \
-    php -S 127.0.0.1:"$port" -t "$WR" "$HERE/tests/render/router.php" >"$R/php.log" 2>&1 & PIDS+=($!)
+    CS_SCRIPT="$script" CS_NOW=1796633100 CS_PLUGIN_VERSION=2026.12.07a CS_UNRAID_VERSION=7.4.1 AXE_JS="$AXE" \
+    php -d date.timezone=Europe/Helsinki -S 127.0.0.1:"$port" -t "$WR" "$HERE/tests/render/router.php" >"$R/php.log" 2>&1 & PIDS+=($!)
   for _ in $(seq 1 50); do curl -s -o /dev/null "http://127.0.0.1:$port/" && break; sleep 0.1; done
 }
 # every Chrome call has a time limit: a page that reloads itself for ever must fail the step, not stop the suite
@@ -53,6 +53,8 @@ scenario error $((PORT + 6)) black ''
 scenario live $((PORT + 7)) black '' "$P/scripts/chronostasis"
 scenario clash $((PORT + 8)) black "$W/fx/clash.json"
 scenario clashwhite $((PORT + 9)) white "$W/fx/clash.json"
+scenario stale $((PORT + 10)) black "$W/fx/stale.json"
+scenario tt $((PORT + 11)) white "$W/fx/tt.json"
 
 # never checked
 D=$(dom $PORT); T=$(text "$D")
@@ -89,6 +91,18 @@ S=$(act plugins '' $((PORT + 1))); grep -q ' 403$' <<<"$S" && ok "check: no toke
 S=$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$((PORT + 1))/plugins/unraid-chronostasis/include/action.php?action=plugins"); [ "$S" = 405 ] && ok "check: GET refused" || bad "check GET: $S"
 S=$(act pluginsshare TOKEN123 $PORT); grep -q 'No check has run yet' <<<"$S" && ok "share: before any check it says so" || bad "share none: $S"
 
+# 2026.12.11c: times are written out when the page is shown (CS_NOW = 2026-12-07 10:45, 30 min after the check)
+T=$(text "$(dom $((PORT + 1)))")
+grep -q 'Checked 2026-12-07 10:15 (30 min ago)' <<<"$T" && ok "report: the check's age is shown" || bad "report: no check age"
+grep -q 'data.db, written Mon 2026-12-07 10:12 (33 min ago)' <<<"$T" && ok "report: a stored time is written out with its age as of now" || bad "report: flash time"
+grep -q '{{at:' <<<"$T" && bad "report: a stored time shown as code" || ok "report: no stored time shown as code"
+T=$(text "$(dom $((PORT + 10)))")
+grep -q 'Checked 2026-12-05 17:45 (41 h ago)' <<<"$T" && grep -q 'This report is 41 h old' <<<"$T" && ok "stale: a report older than a day says how old it is" || bad "stale: age note"
+grep -q 'made by an earlier version of Chronostasis' <<<"$T" && ok "stale: a report from before 2026.12.11c says its times are as they were at the check" || bad "stale: earlier version note"
+T=$(text "$(dom $((PORT + 11)))")
+grep -q 'for the 7 days after the check of Sat 2026-12-05 17:45 (41 h ago)' <<<"$T" && grep -q 'first Sun 2026-12-06 04:30 (30 h ago)' <<<"$T" && grep -q 'first Tue 2026-12-08 22:00 (in 35 h)' <<<"$T" && ok "tt: Timetable's times with their dates and ages as of now" || bad "tt: times"
+grep -q 'made by an earlier version' <<<"$T" && bad "tt: earlier-version note on a current report" || ok "tt: no earlier-version note on a current report"
+
 # all clear, old knowledge base, running, stopped
 T=$(text "$(dom $((PORT + 3)))")
 grep -q 'Nothing found' <<<"$T" && grep -q 'Nothing found in the checks listed below' <<<"$T" && ok "clear: nothing found, and what was looked at" || bad "clear"
@@ -115,7 +129,7 @@ S2=$(act plugins TOKEN123 $((PORT + 7))); grep -q '"running":true.* 409$' <<<"$S
 for _ in $(seq 1 120); do act pluginsstate TOKEN123 $((PORT + 7)) | grep -q '"running":false' && break; sleep 1; done
 [ -s "$W/live/cache/plugins.json" ] && grep -q '{"rc":0}' "$W/live/run/plugins-last.json" && ok "live: the scan ended with rc 0 and wrote its report" || { bad "live: no report"; cat "$W/live/run/plugins.err"; }
 [ ! -s "$W/live/run/plugins.err" ] && ok "live: no PHP messages" || { bad "live: PHP messages"; head -5 "$W/live/run/plugins.err"; }
-T=$(text "$(dom $((PORT + 7)))"); grep -q 'Checked [0-9-]* [0-9:]* ·' <<<"$T" && ok "live: the page draws the new report" || bad "live: page"
+T=$(text "$(dom $((PORT + 7)))"); grep -qE 'Checked [0-9-]+ [0-9:]+( \([0-9]+ (min|h|days) ago\))? ·' <<<"$T" && ok "live: the page draws the new report" || bad "live: page"
 find "$W/live/cache" -mindepth 1 ! -name plugins.json | grep . && bad "live: the scan left other files" || ok "live: the report is the only file the scan wrote"
 
 # 2026.12.07b: new findings, version notes, and what Fix Common Problems checks itself
@@ -129,7 +143,7 @@ S=$(act pluginsshare TOKEN123 $((PORT + 8)))
 grep -q -- '- checked by Fix Common Problems: blacklistedPluginsInstalled' <<<"$S" && ok "clash share: names the checks left to Fix Common Problems" || bad "clash share: no FCP line"
 grep -qE 'unraid-ltfs-2025|net-snmp-5\.9' <<<"$S" && bad "clash share: a package name in the report" || ok "clash share: package names replaced"
 # axe-core on the plugin's part of the page, every finding open, both themes and each state
-for s in none:$PORT report:$((PORT + 1)) white:$((PORT + 2)) clear:$((PORT + 3)) oldkb:$((PORT + 4)) error:$((PORT + 6)) clash:$((PORT + 8)) clashwhite:$((PORT + 9)); do
+for s in none:$PORT report:$((PORT + 1)) white:$((PORT + 2)) clear:$((PORT + 3)) oldkb:$((PORT + 4)) error:$((PORT + 6)) clash:$((PORT + 8)) clashwhite:$((PORT + 9)) stale:$((PORT + 10)) tt:$((PORT + 11)); do
   n=${s%%:*} p=${s#*:}
   A=$(VTB=8000 dom "$p" '&axe=1&openall=1' | sed -n 's/.*<pre id="axe-out">\(.*\)<\/pre>.*/\1/p')
   [ "$A" = '[]' ] && ok "axe: $n, 0 violations (target-size on, all findings open)" || bad "axe: $n: ${A:-no result}"
@@ -148,6 +162,8 @@ for s in black:$((PORT + 8)) white:$((PORT + 9)); do
 done
 chrome --window-size=1300,1000 --screenshot="$SHOTS/plugins-none.png" "http://127.0.0.1:$PORT/?plugins=1" >/dev/null
 chrome --window-size=1300,1000 --screenshot="$SHOTS/plugins-clear.png" "http://127.0.0.1:$((PORT + 3))/?plugins=1" >/dev/null
+chrome --window-size=1300,1400 --screenshot="$SHOTS/plugins-stale.png" "http://127.0.0.1:$((PORT + 10))/?plugins=1&openall=1" >/dev/null
+chrome --window-size=1300,1400 --screenshot="$SHOTS/plugins-tt.png" "http://127.0.0.1:$((PORT + 11))/?plugins=1&openall=1" >/dev/null
 chrome --window-size=1300,1000 --screenshot="$SHOTS/plugins-copy.png" "http://127.0.0.1:$((PORT + 1))/?plugins=1&do=%23cc-copy" >/dev/null
-n=$(ls "$SHOTS"/plugins-*.png 2>/dev/null | wc -l); [ "$n" = 11 ] && ok "screenshots: $n in $SHOTS" || bad "screenshots: $n"
+n=$(ls "$SHOTS"/plugins-*.png 2>/dev/null | wc -l); [ "$n" = 13 ] && ok "screenshots: $n in $SHOTS" || bad "screenshots: $n"
 exit $fail
