@@ -2,6 +2,13 @@
 
 Copied by the build from the <CHANGES> block of unraid-chronostasis.plg; edit the .plg, not this file.
 
+## 2026.12.11b
+- Fix: a check that ended while the page asked for its state could be shown as "The last check stopped without finishing." The page now asks the lock first and reads the state after it. A check that starts in between shows as running.
+- Fix: a check that ended at once (for example with no feed) had its own error replaced by "Starting", so the page said it stopped without finishing. "Starting" is now written before the check runs.
+- Fix: Plan and Open read the report once. A check that ended between two reads could still pair the findings of one run with the field data of the next. Now that answers "Press Check now".
+- Fix: the 60 seconds for asking the registries now include the requests of the last image asked; before, that image could add up to 15 seconds. An answer cut short by the 60 seconds is not kept, so the next check asks again. Looking up a registry's address is not counted in the 60 seconds.
+- Fix: in Unraid 6.12, which has no theme colours, the focus ring of the buttons in the walk through the differences (the answers, Next difference, Finish, Compare with another field) took the button's own orange text colour, 2.1 to 1 on the white page. It is grey there now, 3.5 to 1 or more on the 6.12 pages; in 7.x it stays the text colour.
+
 ## 2026.12.11a
 - Fix: the Plugins tab read whether a scan was running twice. A scan that ended between the two reads showed "Checking" with the button off and never updated until you reloaded the page. It is read once now.
 - Fix: the focus ring (the outline around the button or row you reached with the keyboard) was the warning orange, 2.2 to 1 against white in a theme without Unraid's colour variables, too faint to see. It is the text colour now.

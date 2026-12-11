@@ -5,8 +5,7 @@ require_once __DIR__ . '/detect.php';
 header('Content-Type: application/json');
 header('Cache-Control: no-store');
 header('X-Content-Type-Options: nosniff');
-$state = cs_read_json(cs_path('run') . '/state.json');
-$st = cs_check_status($state);
+$st = cs_check_status();  // asks the lock first, then reads the state file
 $report = cs_read_json(cs_path('cache') . '/report.json');
 $dismissed = cs_read_json(cs_path('config') . '/dismissed.json');
 if ($report) $report = cs_apply_dismissed($report, $dismissed);

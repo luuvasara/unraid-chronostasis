@@ -7,6 +7,9 @@
   --cs-warn: var(--brand-orange, #e8a33d);
   /* the focus ring is the text colour: the warning orange is 2.16:1 on white, under the 3:1 a focus indicator needs */
   --cs-focus: var(--text-color, currentColor);
+  /* a button's own text is orange in 6.12 (2.07:1 on the white page), so its ring falls back to a grey with 3.5:1 or more
+     on the 6.12 pages, light and dark; currentColor would be the button's orange */
+  --cs-focus-button: var(--text-color, #767676);
   --cs-error: var(--brand-red, #e22828);
   --cs-on-warn: #000;
   max-width: 1200px;
@@ -58,7 +61,8 @@
 .cs-answers { margin: 12px 0; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .cs .cs-answer { margin: 0; padding: 8px 20px; font-size: 1.05em; text-transform: none; letter-spacing: normal; }
 .cs .cs-answer.cs-on { background: var(--cs-warn); color: var(--cs-on-warn); border-color: var(--cs-warn); }
-.cs .cs-answer:focus-visible, .cs .cs-mini:focus-visible, .cs-walkbar button:focus-visible, .cs-pathlinks a:focus-visible { outline: 2px solid var(--cs-focus); outline-offset: 2px; }
+.cs .cs-answer:focus-visible, .cs .cs-mini:focus-visible, .cs-walkbar button:focus-visible { outline: 2px solid var(--cs-focus-button); outline-offset: 2px; }
+.cs-pathlinks a:focus-visible { outline: 2px solid var(--cs-focus); outline-offset: 2px; }
 .cs-your { margin-left: 6px; font-weight: 600; }
 @media (max-width: 640px) {
   .cs-cmp { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 2px 12px; font-size: 1em; }

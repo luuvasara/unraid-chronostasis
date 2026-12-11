@@ -84,8 +84,10 @@ function cs_public_ips(string $host, ?callable $resolve = null): array {
 
 /* One HTTPS GET to a public address: [status, headers (lower-case names), body]; status 0 when there was no answer or
  * the host is not public. Redirects are not followed (a 3xx counts as no clear answer), and curl connects to the
- * address that was checked, so a second DNS answer cannot point it elsewhere. */
-function cs_registry_get(string $url, array $headers = []): array {
+ * address that was checked, so a second DNS answer cannot point it elsewhere. $timeout is in seconds, at most
+ * CS_REG_TIMEOUT: the check's budget hands the last request only the time that is left. */
+function cs_registry_get(string $url, array $headers = [], float $timeout = CS_REG_TIMEOUT): array {
+  $ms = max(1, (int)(min($timeout, CS_REG_TIMEOUT) * 1000));
   $u = parse_url($url);
   if (!is_array($u) || strtolower($u['scheme'] ?? '') !== 'https' || ($u['host'] ?? '') === '') return [0, [], ''];
   $ips = cs_public_ips($u['host']);
@@ -93,7 +95,7 @@ function cs_registry_get(string $url, array $headers = []): array {
   $port = (int)($u['port'] ?? 443);
   $h = curl_init($url); $head = []; $body = '';
   curl_setopt_array($h, [CURLOPT_RETURNTRANSFER => true, CURLOPT_FOLLOWLOCATION => false, CURLOPT_RESOLVE => [trim($u['host'], '[]') . ":$port:" . $ips[0]],
-    CURLOPT_CONNECTTIMEOUT => CS_REG_TIMEOUT, CURLOPT_TIMEOUT => CS_REG_TIMEOUT, CURLOPT_USERAGENT => 'unraid-chronostasis',
+    CURLOPT_CONNECTTIMEOUT_MS => $ms, CURLOPT_TIMEOUT_MS => $ms, CURLOPT_NOSIGNAL => true, CURLOPT_USERAGENT => 'unraid-chronostasis',
     CURLOPT_PROTOCOLS => CURLPROTO_HTTPS, CURLOPT_HTTPHEADER => $headers,
     CURLOPT_MAXFILESIZE => 1 << 20, CURLOPT_NOPROGRESS => false,
     CURLOPT_XFERINFOFUNCTION => fn($c, $total, $now) => ($total > (1 << 20) || $now > (1 << 20)) ? 1 : 0,
@@ -106,9 +108,14 @@ function cs_registry_get(string $url, array $headers = []): array {
   return [$r === false ? 0 : $code, $head, is_string($r) ? $r : ''];
 }
 
-/* The state of one image, asked through $get (cs_registry_get, or a stub in the tests). */
-function cs_image_state(string $image, array $logins, ?callable $get = null): string {
-  $get = $get ?? 'cs_registry_get';
+/* The state of one image, asked through $get (cs_registry_get, or a stub in the tests). With $deadline (microtime) each
+ * request gets only the time left until then. */
+function cs_image_state(string $image, array $logins, ?callable $get = null, ?float $deadline = null): string {
+  $ask = $get ?? 'cs_registry_get';
+  $get = function (string $url, array $headers) use ($ask, $deadline): array {
+    $left = $deadline === null ? (float)CS_REG_TIMEOUT : min((float)CS_REG_TIMEOUT, $deadline - microtime(true));
+    return $left > 0 ? $ask($url, $headers, $left) : [0, [], ''];
+  };
   $ref = cs_image_ref($image);
   if ($ref === null) return 'unknown';
   [$host, $api, $path, $tag] = $ref;
@@ -136,8 +143,9 @@ function cs_image_state(string $image, array $logins, ?callable $get = null): st
 
 /* States of several images, from the 6-hour store where possible. One check asks for at most $budget seconds in all
  * (an image takes up to 15 s, a registry outage would otherwise keep Check now busy for as many times as there are
- * images): an image not reached gets 'unknown' and is not stored, so the next check asks for it. $now, $get and
- * $budget exist for the tests. */
+ * images); the last image asked gets only the time that is left. An image not reached, or cut short, gets 'unknown'
+ * and is not stored, so the next check asks for it. The name lookup of a registry host is not in the budget (PHP has
+ * no time limit for it). $now, $get and $budget exist for the tests. */
 function cs_image_states(array $images, ?callable $get = null, ?int $now = null, float $budget = CS_REG_BUDGET): array {
   $now = $now ?? time();
   $deadline = microtime(true) + $budget;
@@ -148,7 +156,9 @@ function cs_image_states(array $images, ?callable $get = null, ?int $now = null,
     if (is_array($s) && in_array($s['state'] ?? '', ['ok', 'unavailable', 'unknown'], true) && $now - (int)($s['at'] ?? 0) < CS_REG_TTL) { $out[$img] = $s['state']; continue; }
     if (microtime(true) >= $deadline) { $out[$img] = 'unknown'; $skipped[$img] = true; continue; }
     $logins = $logins ?? cs_registry_logins();
-    $out[$img] = cs_image_state($img, $logins, $get);
+    $out[$img] = cs_image_state($img, $logins, $get, $deadline);
+    // an unknown that the budget cut short is not an answer: not stored, asked again at the next check
+    if ($out[$img] === 'unknown' && microtime(true) >= $deadline) { $skipped[$img] = true; continue; }
     $store[$img] = ['state' => $out[$img], 'at' => $now]; $changed = true;
   }
   if ($changed) {

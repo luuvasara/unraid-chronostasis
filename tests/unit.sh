@@ -133,4 +133,17 @@ PY
 GAPS=$(tip_gaps "$P/assets/chronostasis.js"); [ -z "$GAPS" ] && ok "every button label has a tooltip" || bad "buttons with no tooltip: $GAPS"
 sed "s/^    'Previous difference': .*$//" "$P/assets/chronostasis.js" >"$W/no-tip.js"
 [ -n "$(tip_gaps "$W/no-tip.js")" ] && ok "the tooltip check can fail" || bad "the tooltip check cannot fail"
+
+# the helper says "Starting" before the check runs: a check that ends at once (no feed) must keep its own last state, not
+# have it overwritten by "Starting" (the page would then say "stopped without finishing"). Stand-ins: a php that ends at
+# once with an error, and an mv that takes 0.5 s, so the helper's own write comes late if it comes after the start.
+SH=$W/helper; mkdir -p "$SH/bin" "$SH/run"
+printf '#!/bin/bash\nprintf %%s %s >"$CS_RUN/state.json.x" && /bin/mv "$CS_RUN/state.json.x" "$CS_RUN/state.json"; exit 1\n' \
+  "'{\"running\":false,\"step\":\"\",\"error\":\"No feed\"}'" >"$SH/bin/php"
+printf '#!/bin/bash\nsleep 0.5; exec /bin/mv "$@"\n' >"$SH/bin/mv"; chmod 755 "$SH/bin/php" "$SH/bin/mv"
+PATH=$SH/bin:$PATH CS_RUN=$SH/run bash "$S" check >/dev/null
+for _ in $(seq 1 50); do flock -n "$SH/run/check.lock" true && break; sleep 0.1; done
+J=$(CS_RUN=$SH/run CS_CACHE=$W/cache CS_CONFIG=$W/noconfig php "$P/include/status.php")
+python3 -I -c 'import json,sys; s=json.loads(sys.argv[1]); sys.exit(0 if (s["running"],s["error"])==(False,"No feed") else 1)' "$J" \
+  && ok "a check that ends at once keeps its own error (the helper wrote Starting first)" || bad "the helper's Starting came after the check ended: $(cut -c1-120 <<<"$J")"
 exit $fail

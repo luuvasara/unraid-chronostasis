@@ -36,10 +36,15 @@ function cs_lock_held(string $file): bool {
 }
 /* The template check's state for the page: [running, step, error]. Running is what the lock says. A state file that says
  * running while nothing holds the lock is a check that was killed (out of memory, SIGKILL) before it could write its own
- * error: that is told, not shown as idle. $state exists for the tests. */
+ * error: that is told, not shown as idle. The lock is asked first and the state file read after it: a check writes its
+ * last state before it lets go of the lock, so a free lock is never paired with the state of a check that was still
+ * running. A state that says running with a free lock asks the lock once more, for a check that started in between.
+ * $state exists for the tests. */
 function cs_check_status(?array $state = null): array {
+  $lock = cs_path('run') . '/check.lock';
+  $running = cs_lock_held($lock);
   $state = $state ?? cs_read_json(cs_path('run') . '/state.json');
-  $running = cs_lock_held(cs_path('run') . '/check.lock');
+  if (!$running && ($state['running'] ?? false) && (string)($state['error'] ?? '') === '') $running = cs_lock_held($lock);
   if ($running) return ['running' => true, 'step' => (string)($state['step'] ?? ''), 'error' => ''];
   $error = (string)($state['error'] ?? '');
   if (($state['running'] ?? false) && $error === '') $error = 'The last check stopped without finishing.';
