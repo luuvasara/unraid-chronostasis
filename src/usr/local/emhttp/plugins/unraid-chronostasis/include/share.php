@@ -64,6 +64,22 @@ function cs_safe_mapping($m): ?array {
   if ($src === '') return null;
   return ['type' => $type, 'from' => $m['from'], 'to' => $m['to'], 'reason' => $reason, 'source' => $src, 'date' => $date];
 }
+/* Both addresses, the one in use first, and what is known about the move, ex. "in use <old> (answers 404), current <new>
+ * (Community Applications lists it; the file moved)". The page says the same (chronostasis.js addressText). A same-author
+ * move names its evidence (detect.php cs_move_evidence): the image path and GitHub account are public template data. */
+function cs_share_address(array $a, array $f): string {
+  $old = cs_safe_url((string)($a['savedUrl'] ?? '')) ?: '(hidden)'; $cur = cs_safe_url((string)($a['feedUrl'] ?? ''));
+  if ($f['key'] === 'missing') return 'the template in use has no address' . ($cur !== '' ? ', current ' . $cur : '');
+  $clean = fn(array $l) => implode('; ', array_map(fn($e) => preg_replace_callback('~(?<=, |: |\(yours: )([^ ,()]+)~', fn($m) => cs_safe_image($m[1]), (string)$e), $l));
+  $who = ($f['author'] ?? '') === 'same' ? 'moved by the same author: ' . $clean($f['evidence'] ?? [])
+    : (($f['author'] ?? '') === 'other' ? 'not the same author: ' . $clean($f['differs'] ?? []) : '');
+  $http = (int)($f['http'] ?? 0) ?: 404;
+  if ($f['key'] === 'dead') return 'in use ' . $old . ' (answers ' . $http . '), ' . ($cur !== ''
+    ? 'current ' . $cur . ' (Community Applications lists it; ' . (($f['author'] ?? '') === 'same' ? 'the same author moved the file: ' . $clean($f['evidence'] ?? []) : 'the file moved' . ($who !== '' ? '; ' . $who : '')) . ')' : 'no current address listed');
+  if ($f['key'] === 'other') return 'in use ' . $old . (!empty($f['answers']) ? ' (still answers)' : '') . ', current ' . ($cur ?: '(hidden)')
+    . ' (Community Applications lists it' . ($who !== '' ? '; ' . $who : '') . ')';
+  return 'differs';
+}
 /* $asks: ids of fields only in the saved copy that the user wants explained. The key name goes in, nothing else. */
 function cs_share_text(array $report, array $ids, array $mappings, string $plugin, string $unraid, array $asks = []): string {
   $L = ['Chronostasis findings', 'Plugin ' . (preg_match('/^[\w.]+$/', $plugin) ? $plugin : 'unknown') . ', Unraid ' . (preg_match('/^[\w.\-]+$/', $unraid) ? $unraid : 'unknown'), ''];
@@ -79,7 +95,8 @@ function cs_share_text(array $report, array $ids, array $mappings, string $plugi
       if (isset($names[$f['kind']])) $rows[] = '- ' . $names[$f['kind']] . ': ' . preg_replace('/[^A-Za-z]/', '', (string)($f['type'] ?? '')) . ' ' . cs_safe_field((string)$f['label']) . (!empty($f['warn']) ? ' (required, no default)' : '');
       elseif ($f['kind'] === 'renamed') $rows[] = '- Variable with a new target: ' . cs_safe_field((string)($f['from'] ?? '')) . ' to ' . cs_safe_field((string)$f['label']);
       elseif ($f['kind'] === 'image') $rows[] = '- Image: in use ' . cs_safe_image((string)($f['saved'] ?? '')) . ', template ' . cs_safe_image((string)$f['label']);
-      elseif ($f['kind'] === 'address') $rows[] = '- Template address: ' . (['dead' => 'the one in use answers 404', 'other' => 'in use ' . (cs_safe_url((string)($a['savedUrl'] ?? '')) ?: '(hidden)') . ', current ' . (cs_safe_url((string)($a['feedUrl'] ?? '')) ?: '(hidden)'), 'missing' => 'the template in use has no address'][$f['key']] ?? 'differs');
+      elseif ($f['kind'] === 'address') $rows[] = '- Template address: ' . cs_share_address($a, $f);
+      elseif ($f['kind'] === 'param') $rows[] = '- Extra Parameters: the template sets ' . cs_safe_field(explode(' ', (string)$f['label'])[0]) . (!empty($f['had']) ? ' otherwise' : ', old settings do not');
       elseif ($f['kind'] === 'moderation') $rows[] = '- Community Applications: ' . (['deprecated' => 'deprecated', 'blacklisted' => 'blacklisted'][$f['key']] ?? 'moderator comment');
     }
     if (!$rows) continue;

@@ -136,3 +136,30 @@
 .cc-notes { border: 1px solid var(--cs-border); border-radius: 4px; margin: 12px 0; }
 .cc-notes > p, .cc-notes > ul { margin: 6px 16px 10px; overflow-wrap: anywhere; line-height: 1.5; }
 @media (max-width: 640px) { .cc-in { padding-left: 14px; } .cc-title { flex-basis: 100%; } }
+/* a name with a description in its tooltip */
+.cs-tip { text-decoration: underline dotted; cursor: help; }
+/* the stopped-container card: its log, read on request, and the way back first */
+.cs-log { margin: 8px 0; }
+.cs-log > summary { cursor: pointer; padding: 4px 0; }
+.cs-log > summary:focus-visible { outline: 2px solid var(--cs-focus-button); outline-offset: 2px; }
+.cs-logtext { font-family: monospace; font-size: 0.92em; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 24em; overflow: auto; padding: 8px 12px; border-left: 3px solid var(--cs-error); background: var(--cs-surface); margin: 6px 0; }
+.cs .cs-two .cs-answer.cs-first { border-width: 2px; font-weight: bold; }
+/* a link inside running text is underlined, not told apart by colour alone */
+.cs-guide li a, .cs-walk p a, .cs-detail li a { text-decoration: underline; }
+.cs-tag[title], .cs-match[title] { cursor: help; }
+/* Plugins tab, 2026.12.12: full paths and links between findings.
+   A short name with a full path: dotted underline like .cs-tip. The title shows on hover; on focus (keyboard, tap) the
+   tooltip below the line shows the same path (role=tooltip, the name's description). It sits under the list item, as
+   wide as the item, so a long path wraps instead of running off a narrow screen. */
+.cc-in li { position: relative; }
+.cc-pathref { text-decoration: underline dotted; cursor: help; border-radius: 2px; }
+.cc-pathref:focus-visible { outline: 2px solid var(--cs-focus); outline-offset: 1px; }
+.cc-pathtip { display: none; position: absolute; left: 0; top: 100%; z-index: 2; max-width: 100%; box-sizing: border-box; margin-top: 2px;
+  padding: 4px 8px; font-family: monospace; overflow-wrap: anywhere; line-height: 1.4; color: var(--text-color, CanvasText);
+  background: var(--background-color, Canvas); border: 1px solid var(--cs-border); border-radius: 4px; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35); }
+.cc-pathref:focus:not(.cc-tipoff) + .cc-pathtip { display: block; }
+/* Related findings: the finding a link opens is marked until the next link is used */
+.cc-rel a { text-decoration: underline; }
+.cc-rel a:focus-visible { outline: 2px solid var(--cs-focus); outline-offset: 2px; }
+.cc-item.cc-hit, .cc-item:target { outline: 2px solid var(--cs-focus); outline-offset: 2px; }
+.cs-yourvalue { margin: .4em 0; }

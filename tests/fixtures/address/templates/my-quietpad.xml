@@ -1,0 +1,5 @@
+<?xml version="1.0"?>
+<Container version="2"><Name>quietpad</Name><Repository>example/quietpad</Repository><Network>bridge</Network><Privileged>false</Privileged>
+<TemplateURL>https://raw.githubusercontent.com/example/templates/main/quietpad.xml</TemplateURL><Support>https://forums.unraid.net/topic/7-quietpad/</Support>
+<Config Name="Data" Target="/data" Default="" Mode="rw" Type="Path" Required="false" Mask="false">/mnt/user/appdata/quietpad</Config>
+</Container>

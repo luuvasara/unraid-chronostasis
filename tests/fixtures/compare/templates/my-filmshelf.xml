@@ -5,7 +5,7 @@
 <Config Name="Film folder" Target="MOVIE_DIR" Default="" Mode="" Type="Variable" Required="false" Mask="false">/movies</Config>
 <Config Name="Sender address" Target="FROM_EMAIL_ADDRESS" Default="" Mode="" Type="Variable" Required="true" Mask="false">films@example.com</Config>
 <Config Name="My extra flag" Target="MY_EXTRA_FLAG" Default="" Mode="" Type="Variable" Required="false" Mask="false">--fast-scan</Config>
-<Config Name="Old token" Target="OLD_API_TOKEN" Default="" Mode="" Type="Variable" Required="false" Mask="true">made-up-secret-that-must-not-show</Config>
+<Config Name="Old token" Target="OLD_API_TOKEN" Default="" Mode="" Type="Variable" Required="false" Mask="true">example-secret-that-must-not-show</Config>
 <Config Name="Java options" Target="JAVA_EXTRA_OPTIONS" Default="" Mode="" Type="Variable" Required="false" Mask="false">-Xms512m -Xmx4096m -XX:+UseG1GC -XX:MaxGCPauseMillis=200 -Dfile.encoding=UTF-8 -Dexample.cache.directory=/config/cache/thumbnails/large/originals/2026/archive -Dexample.feature.flags=alpha,beta,gamma,delta,epsilon</Config>
 <Config Name="Log level" Target="LOG_LEVEL" Default="info" Mode="" Type="Variable" Required="false" Mask="false">warn</Config>
 <Config Name="Workers" Target="WORKERS" Default="" Mode="" Type="Variable" Required="false" Mask="false">4</Config>

@@ -393,8 +393,18 @@ final class CcScan
 
   /* ---------- the report ---------- */
 
+  /* A fact is a string, or [string, [shown name => full path]] when it shortens a path or names a package: the page
+   * puts the full path in a tooltip of the short name (2026.12.12: "listings like this need to contain the full path
+   * as tooltips"). The report keeps the text as before in 'facts' and the full paths by fact index in 'paths'. */
   private function add(string $class, string $severity, string $key, string $title, array $facts, ?string $kbId = null, array $extra = []): void
   {
+    $paths = [];
+    foreach (array_values($facts) as $i => $x) if (is_array($x)) {
+      $m = array_filter((array)($x[1] ?? []), fn($v, $k) => is_string($v) && $v !== '' && $v[0] === '/' && (string)$k !== '', ARRAY_FILTER_USE_BOTH);
+      if ($m) $paths[$i] = $m;
+    }
+    $facts = array_map(fn($x) => is_array($x) ? (string)($x[0] ?? '') : (string)$x, array_values($facts));
+    if ($paths) $extra['paths'] = $paths;
     $kb = $kbId ? ($this->kbEntry($kbId) ?? []) : ($this->kb['classes'][$class] ?? []);
     // Fix Common Problems first: when the installed FCP has the check that covers this finding (its function is in
     // FCP's own code), the page gives a one-line pointer to FCP's result instead of a second copy of the finding
@@ -454,12 +464,20 @@ final class CcScan
     return null;
   }
 
+  /* Each detector by the label "What is checked" gives it on the Plugins tab (plugins.php CC_CHECKS): a note names
+   * the check the reader can find, never the method (tests/plugins-text-test.php keeps the two lists in step). */
+  const CHECK_LABEL = ['runtimes' => 'Shared commands', 'feedStatus' => 'Apps status', 'rules' => 'Known pairs',
+    'smartPollers' => 'Disk polling', 'fuseLayers' => 'Share layers', 'webguiPatchers' => 'Unraid files changed by plugins',
+    'fileCollisions' => 'Same file', 'unraidFiles' => 'Unraid files in plugin packages', 'systemDirs' => 'System folders',
+    'sharedPackages' => 'Shared packages', 'perlModules' => 'Perl modules', 'modprobe' => 'Drivers', 'tweaks' => 'Same setting',
+    'cron' => 'Schedules', 'flashWriters' => 'Flash writes', 'leftovers' => 'Leftovers', 'ports' => 'Ports'];
+
   public function run(?array $only = null): array
   {
     $all = ['runtimes', 'feedStatus', 'rules', 'smartPollers', 'fuseLayers', 'webguiPatchers', 'fileCollisions',
             'unraidFiles', 'systemDirs', 'sharedPackages', 'perlModules', 'modprobe', 'tweaks', 'cron', 'flashWriters', 'leftovers', 'ports'];
     foreach ($all as $d) if ($only === null || in_array($d, $only, true)) {
-      try { $this->$d(); } catch (Throwable $e) { $this->notes[] = "$d stopped: " . $e->getMessage(); }
+      try { $this->$d(); } catch (Throwable $e) { $this->notes[] = 'The check "' . (self::CHECK_LABEL[$d] ?? $d) . '" stopped: ' . $e->getMessage(); }
     }
     $order = ['error' => 0, 'warning' => 1, 'notice' => 2, 'info' => 3];
     usort($this->findings, fn($a, $b) => [$order[$a['severity']], $a['class'], $a['key']] <=> [$order[$b['severity']], $b['class'], $b['key']]);
@@ -547,10 +565,10 @@ final class CcScan
       foreach (array_merge($this->glob('/boot/extra/*.t?z'), $this->glob('/boot/config/plugins/*/*.t?z'), $this->glob('/boot/config/plugins/*/*/*.t?z')) as $f)
         if (preg_match('/^' . ($info['package'] ?? preg_quote($cmd, '/')) . '-[0-9]/', basename($f))) {
           $o = $this->origin($f);
-          $cands[$o['who']][] = basename($f);
+          $cands[$o['who']][] = $f;
         }
       $facts = [];
-      if ($prov) $facts[] = "$cmd is {$prov['path']}" . ($prov['resolved'] !== $prov['path'] ? " ({$prov['resolved']})" : '') . ", from " . $this->whoText($prov);
+      if ($prov) $facts[] = ["$cmd is {$prov['path']}" . ($prov['resolved'] !== $prov['path'] ? " ({$prov['resolved']})" : '') . ", from " . $this->whoText($prov), $this->whoPaths($prov)];
       foreach ($cons as $c => $why) $facts[] = "used by $c ($why)";
       $eos = $prov && $prov['plugin'] ? ($info['end_of_support'][$prov['plugin']] ?? null) : null;
       if (!$prov && $cons) {
@@ -565,9 +583,9 @@ final class CcScan
         $pc = $this->provider($c);
         if (!$pc) continue;
         $a = $this->interpreter($prov, $cmd); $b = $this->interpreter($pc, $cmd);
-        if ($a !== '' && $b !== '' && $a !== $b) $split[] = "$c is {$pc['path']}" . ($pc['resolved'] !== $pc['path'] ? " ({$pc['resolved']})" : '') . ', from ' . $this->whoText($pc) . ', and runs ' . self::interpText($b) . ', not ' . self::interpText($a);
+        if ($a !== '' && $b !== '' && $a !== $b) $split[] = ["$c is {$pc['path']}" . ($pc['resolved'] !== $pc['path'] ? " ({$pc['resolved']})" : '') . ', from ' . $this->whoText($pc) . ', and runs ' . self::interpText($b) . ', not ' . self::interpText($a), $this->whoPaths($pc)];
       }
-      $names = array_map(fn($x) => strtok($x, ' '), $split);
+      $names = array_map(fn($x) => strtok($x[0], ' '), $split);
       if ($split) $this->add('runtime', 'warning', "$cmd-split", implode(' and ', $names) . ' install' . (count($names) > 1 ? '' : 's') . " modules for another $cmd than the one that runs",
         array_merge(array_slice($facts, 0, 1), $split), $info['kb_split'] ?? null);
       if ($eos) $this->add('runtime', 'warning', "$cmd-eos", "$cmd comes from {$prov['plugin']}, which reached its end of support on {$eos['date']}", array_merge($facts, ["end of support: {$eos['source']}"]), $info['kb_eos'] ?? null);
@@ -577,9 +595,9 @@ final class CcScan
       if (count($cands) > 1) {
         $order = $this->bootOrder(array_keys($cands));
         $this->add('runtime', 'notice', "$cmd-several", count($cands) . " places would install their own $cmd at boot", array_merge(
-          array_map(fn($w) => "$w: " . implode(', ', $cands[$w]), array_keys($cands)),
+          array_map(fn($w) => ["$w: " . implode(', ', array_map('basename', $cands[$w])), array_combine(array_map('basename', $cands[$w]), $cands[$w])], array_keys($cands)),
           ['install order at boot: ' . implode(' then ', $order) . ' (rc.local:190-192 installs /boot/extra first, then rc.local:224-230 every .plg in name order)'],
-          $prov ? ['running now: ' . $this->whoText($prov)] : []), $info['kb_several'] ?? null);
+          $prov ? [['running now: ' . $this->whoText($prov), $this->whoPaths($prov)]] : []), $info['kb_several'] ?? null);
       }
     }
   }
@@ -614,6 +632,13 @@ final class CcScan
       default: return "{$p['who']}" . (!empty($p['pkg']) ? " (package {$p['pkg']})" : '');
     }
   }
+
+  /* The package record of an installed package: records() reads them in /var/lib/pkgtools/packages (on Slackware 15
+   * and Unraid 7 /var/log/packages is a link to that folder). Shown as the tooltip of the package name. */
+  const RECORDS = '/var/lib/pkgtools/packages';
+  private function recPath(string $full): array { return $full !== '' && isset($this->records()[$full]) ? [$full => self::RECORDS . "/$full"] : []; }
+  /* The full paths of the names whoText() shortens: the package of a provider. */
+  private function whoPaths(array $p): array { return $this->recPath((string)($p['pkg'] ?? '')); }
 
   /* rc.local:190-192 installs /boot/extra, then :214-230 dynamix.unraid.net.plg, then $CONFIG/plugins/*.plg in glob order.
    * Glob order follows the collation of the boot shell (C at boot is an inference: uppercase names before lowercase). */
@@ -728,10 +753,53 @@ final class CcScan
       $req = self::clean($a['Requires'] ?? '', 400);
       foreach ($feed['apps'] as $b)
         if ($req !== '' && $flag($b['Deprecated'] ?? false) && strlen((string)($b['Name'] ?? '')) > 5 && stripos($req, (string)$b['Name']) !== false)
-          $this->add('feed', 'notice', "$n-requires-deprecated", "$name asks for " . self::clean($b['Name'], 80) . ', which is deprecated', array_merge($facts, ["requires: $req"]), 'ca-requires-deprecated');
+        {
+          [$more, $rel] = $this->requiredRuntime($b, $feed, $ver);
+          $this->add('feed', 'notice', "$n-requires-deprecated", "$name asks for " . self::clean($b['Name'], 80) . ', which is deprecated', array_merge($facts, ["requires: $req"], $more), 'ca-requires-deprecated', $rel ? ['related' => $rel] : []);
+        }
       if ($ca !== '' && !$flag($a['Deprecated'] ?? false) && !$flag($a['Blacklist'] ?? false))
         $this->add('feed', 'info', "$n-cacomment", "Community Applications has a note on $name", $facts, 'ca-comment');
     }
+  }
+
+  /* What a deprecated plugin named in a Requires text brings, when the knowledge base lists it among the plugins that
+   * bring a command (Disk Talkers asks for "Python 3 for UNRAID", dwpython.plg, a python3 provider): the command,
+   * whether this server has it now and from which plugin (the same provider() the Shared command findings use), and
+   * when it has none, the plugins in the feed that bring it today. Gives [facts, keys of the Shared command findings
+   * about that command]; runtimes() runs before feedStatus(), so those findings exist by now. ([[], []] otherwise.) */
+  private function requiredRuntime(array $b, array $feed, string $ver): array
+  {
+    $plg = basename((string)($b['PluginURL'] ?? ''), '.plg');
+    if ($plg === '') return [[], []];
+    $flag = fn($v) => filter_var($v, FILTER_VALIDATE_BOOLEAN);
+    foreach ($this->kb['runtimes'] ?? [] as $cmd => $info) {
+      $provs = array_map('strval', (array)($info['providers_plugins'] ?? []));
+      if (!in_array($plg, $provs, true)) continue;
+      $facts = [self::clean($b['Name'] ?? $plg, 80) . " is asked for its command $cmd: the knowledge base of Chronostasis lists $plg among the plugins that bring $cmd (" . implode(', ', $provs) . ')'];
+      $prov = $this->provider((string)$cmd);
+      if ($prov) {
+        $v = $this->records()[$prov['pkg'] ?? '']['version'] ?? '';
+        $facts[] = ["$cmd" . ($v !== '' ? " $v" : '') . " is on this server now: {$prov['path']}, from " . $this->whoText($prov), $this->whoPaths($prov)];
+      } else {
+        $facts[] = "no $cmd on this server now (looked in " . implode(', ', self::PATH) . ')';
+        $today = [];
+        foreach ($feed['apps'] as $a) {
+          $u = (string)($a['PluginURL'] ?? '');
+          $p = basename($u, '.plg');
+          if ($p !== $plg && in_array($p, $provs, true) && !$flag($a['Deprecated'] ?? false) && !$flag($a['Blacklist'] ?? false)
+              && (empty($a['MaxVer']) || $ver === '' || version_compare((string)$a['MaxVer'], $ver) >= 0))
+            $today[$u] = self::clean($a['Name'] ?? $p, 80) . ' by ' . self::clean($a['Author'] ?? '', 60) . ' (' . self::clean($u, 300) . ')';
+        }
+        $others = array_values(array_diff($provs, [$plg]));
+        $facts[] = $today ? "$cmd comes today with: " . implode('; ', $today) . " (Community Applications, as listed in {$feed['file']}, not deprecated there)"
+          : "none of the other plugins that bring $cmd (" . ($others ? implode(', ', $others) : 'none listed') . ") is a current entry in Community Applications, as listed in {$feed['file']}";
+      }
+      $rel = [];
+      foreach ($this->findings as $f)
+        if ($f['class'] === 'runtime' && preg_match('/^' . preg_quote((string)$cmd, '/') . '-(missing|split|eos|orphan|side-effect|several)$/', $f['key'])) $rel[] = $f['key'];
+      return [$facts, $rel];
+    }
+    return [[], []];
   }
 
   /* ---------- 3. curated pairs and single-plugin rules (knowledge base) ---------- */
@@ -830,6 +898,7 @@ final class CcScan
   {
     $official = $this->kb['official_plugins'] ?? [];
     $by = [];   // stock file => plugin => [where]
+    $copyPaths = [];   // stock file => plugin => [backup copy name => its full path]
     foreach ($this->writes() as $n => $list) {
       if (in_array($n, self::OS_PLUGINS, true)) continue;
       foreach ($list as [$t, $how, $file, $line]) {
@@ -838,6 +907,7 @@ final class CcScan
         $t = self::canon($t);
         if ($base === null && !$this->stockFile($t)) continue;
         $by[$base ?? $t][$n]["$file:$line"][] = $how . ($base ? ' ' . basename($t) : '');
+        if ($base) $copyPaths[$base][$n][basename($t)] = $t;
       }
     }
     // evidence that a stock file is changed now, not only that some code can change it
@@ -847,8 +917,8 @@ final class CcScan
       $plugins = array_keys($who);
       $facts = [];
       // one entry per line of code: "mv -f mover.old mover" is one write, not "moves away mover.old" + "moves over"
-      foreach ($who as $n => $where) $facts[] = "$n: " . implode(', ', array_map(fn($at) => "$at (" . implode(' + ', array_unique($where[$at])) . ')', array_slice(array_keys($where), 0, 4)));
-      $facts[] = $now ? 'changed now: ' . implode('; ', $now) : 'not changed now as far as can be seen (no backup copy, not a link, same age as the files beside it)';
+      foreach ($who as $n => $where) $facts[] = ["$n: " . implode(', ', array_map(fn($at) => "$at (" . implode(' + ', array_unique($where[$at])) . ')', array_slice(array_keys($where), 0, 4))), $copyPaths[$t][$n] ?? []];
+      $facts[] = $now ? ['changed now: ' . implode('; ', $now), $this->linkPaths[$t] ?? []] : 'not changed now as far as can be seen (no backup copy, not a link, same age as the files beside it)';
       $names = implode(' and ', $plugins);
       $allOfficial = !array_diff($plugins, $official);
       if (count($plugins) >= 2) $sev = $now ? 'warning' : 'notice';
@@ -890,11 +960,17 @@ final class CcScan
   /* Read-only signs that a stock file differs from what Unraid installed: it is a link, it is gone while a backup copy
    * exists, a backup copy sits next to it, or it is newer than most files in its folder (Unraid's files share their
    * release's time). */
+  private array $linkPaths = [];   // stock file => [relative link target => its full path]
   private function changedNow(string $t, array $writers = []): array
   {
     $out = [];
     $f = $this->p($t);
-    if (is_link($f)) $out[] = "$t is a link to " . readlink($f);
+    if (is_link($f)) {
+      $l = (string)readlink($f);
+      $out[] = "$t is a link to $l";
+      // a relative target is shown as written, with its full path in the tooltip
+      if ($l !== '' && $l[0] !== '/') $this->linkPaths[$t][$l] = dirname($t) . "/$l";
+    }
     // a name Unraid itself ships (mover.old next to mover, webgui sbin/) is not a backup copy
     $copies = array_values(array_filter($this->glob($t . '*'), fn($x) => $x !== $t && !$this->stockFile($x) && $this->backupOf($x) === $t));
     if ($copies) $out[] = 'backup copy ' . implode(', ', $copies);
@@ -942,12 +1018,12 @@ final class CcScan
       sort($pk); $groups[implode(' + ', $pk)][] = $f;
     }
     foreach ($groups as $pair => $files) {
-      $who = array_map(fn($x) => $x . ' (from ' . $this->whoText(['kind' => $this->origin($this->records()[$x]['location'])['kind'], 'plugin' => $this->origin($this->records()[$x]['location'])['plugin'], 'who' => $this->origin($this->records()[$x]['location'])['who'], 'pkg' => '']) . ')', explode(' + ', $pair));
+      $who = array_map(fn($x) => [$x . ' (from ' . $this->whoText(['kind' => $this->origin($this->records()[$x]['location'])['kind'], 'plugin' => $this->origin($this->records()[$x]['location'])['plugin'], 'who' => $this->origin($this->records()[$x]['location'])['who'], 'pkg' => '']) . ')', $this->recPath($x)], explode(' + ', $pair));
       $this->add('files', 'warning', "files-$pair", count($files) . ' file(s) are owned by more than one installed package',
         array_merge($who, ['files: ' . implode(', ', array_slice($files, 0, 6)) . (count($files) > 6 ? ', ...' : '')]));
     }
     foreach ($byName as $name => $list) if (count($list) > 1)
-      $this->add('files', 'warning', "dup-$name", "Package $name is installed more than once", $list);
+      $this->add('files', 'warning', "dup-$name", "Package $name is installed more than once", array_map(fn($x) => [$x, $this->recPath($x)], $list));
     // a plugin replaced one of Unraid's packages: removed_packages keeps "<old>-upgraded-<date>"
     foreach ($this->glob('/var/lib/pkgtools/removed_packages/*-upgraded-*') as $f) {
       $old = preg_replace('/-upgraded-.*$/', '', basename($f));
@@ -957,7 +1033,7 @@ final class CcScan
       if (preg_match('#^/boot/#', $oldLoc)) continue;
       foreach ($this->records() as $full => $r)
         if ($r['name'] === $s[1] && ($o = $this->origin($r['location']))['kind'] !== 'base')
-          $this->add('files', 'warning', "replaced-{$s[1]}", "Unraid's own {$s[1]} {$s[2]} was replaced by {$r['version']} from {$o['who']}", ["$full, location {$r['location']}", "the old record: $f"]);
+          $this->add('files', 'warning', "replaced-{$s[1]}", "Unraid's own {$s[1]} {$s[2]} was replaced by {$r['version']} from {$o['who']}", [["$full, location {$r['location']}", $this->recPath($full)], "the old record: $f"]);
     }
   }
 
@@ -1004,9 +1080,13 @@ final class CcScan
     foreach ($listed as $f => $x) if (!empty($x['pkg']) && empty($x['base'])) foreach ($x['pkg'] as $full => $o) $by[$full][] = $f;
     foreach ($by as $full => $files) {
       $o = $this->origin($this->records()[$full]['location']);
-      $what = array_map(fn($f) => "$f (" . ($known[$f]['what'] ?? 'a file Unraid ships') . ')' . (is_link($this->p($f)) ? ', now a link to ' . readlink($this->p($f)) : (file_exists($this->p($f)) ? ', now the package\'s copy' : ', missing now')), $files);
+      $what = array_map(function ($f) use ($known) {
+        $l = is_link($this->p($f)) ? (string)readlink($this->p($f)) : null;
+        return ["$f (" . ($known[$f]['what'] ?? 'a file Unraid ships') . ')' . ($l !== null ? ", now a link to $l" : (file_exists($this->p($f)) ? ', now the package\'s copy' : ', missing now')),
+          $l !== null && $l !== '' && $l[0] !== '/' ? [$l => dirname($f) . "/$l"] : []];
+      }, $files);
       $this->add('files', 'notice', "unraidfile-$full", "A plugin's package replaces " . (count($files) > 1 ? count($files) : 'one') . " of Unraid's own files",
-        array_merge(["package $full, from " . $this->whoText($o + ['pkg' => ''])], $what, ['no Unraid package record lists ' . (count($files) > 1 ? 'these files' : 'this file') . ', so removing the package deletes ' . (count($files) > 1 ? 'them' : 'it') . ' until the next reboot']),
+        array_merge([["package $full, from " . $this->whoText($o + ['pkg' => '']), $this->recPath($full)]], $what, ['no Unraid package record lists ' . (count($files) > 1 ? 'these files' : 'this file') . ', so removing the package deletes ' . (count($files) > 1 ? 'them' : 'it') . ' until the next reboot']),
         $known[$files[0]]['kb'] ?? 'unraid-file-in-plugin');
     }
     // gone now, and a removed package listed it: removepkg took Unraid's file with it
@@ -1059,12 +1139,12 @@ final class CcScan
       }
     if ($bad)
       $this->add('sysdir', 'warning', 'sysdir-owner-mode', count($bad) > 1 ? count($bad) . ' system folders are not root-only' : 'A system folder is not root-only',
-        array_merge($bad, array_map(fn($x) => "installed package {$x['full']} ({$x['k']['what']}; {$x['note']}), from " . $this->whoText($x['o'] + ['pkg' => '']), $known),
+        array_merge($bad, array_map(fn($x) => ["installed package {$x['full']} ({$x['k']['what']}; {$x['note']}), from " . $this->whoText($x['o'] + ['pkg' => '']), $this->recPath($x['full'])], $known),
           $known ? [] : ['no installed package is known to cause this; a package installed by hand, or a change by hand, can']), 'sysdir-owner-mode');
     foreach ($known as $x)
       $this->add('sysdir', 'notice', "rootpkg-{$x['full']}", "The package of {$x['o']['who']} sets " . $x['k']['dirs'] . ' when it is installed', array_merge(
-        ["package {$x['full']}: {$x['k']['what']} ({$x['note']})", $bad ? 'the folders are changed now (finding above)' : 'the folders are as Unraid sets them now (root, 755): an install, update or reinstall of the plugin while the server runs changes them again; a reboot puts them back']),
-        $x['k']['kb'] ?? null, $x['unverified'] ? ['unverified' => true] : []);
+        [["package {$x['full']}: {$x['k']['what']} ({$x['note']})", $this->recPath($x['full'])], $bad ? 'the folders are changed now: the System folders finding about them is linked under Related findings' : 'the folders are as Unraid sets them now (root, 755): an install, update or reinstall of the plugin while the server runs changes them again; a reboot puts them back']),
+        $x['k']['kb'] ?? null, ($x['unverified'] ? ['unverified' => true] : []) + ($bad ? ['related' => ['sysdir-owner-mode']] : []));
   }
 
   /* A package that two installed plugins bring: the one in use belongs to plugin A, plugin B keeps its own copy of
@@ -1086,7 +1166,7 @@ final class CcScan
       if ($o['kind'] !== 'plugin') continue;
       $others = array_diff_key($copies[$r['name']] ?? [], [$o['plugin'] => true]);
       if (!$others) continue;
-      $facts = ["{$r['name']} in use: $full, installed from {$o['plugin']}'s folder ({$r['location']})"];
+      $facts = [["{$r['name']} in use: $full, installed from {$o['plugin']}'s folder ({$r['location']})", $this->recPath($full)]];
       foreach ($others as $n => $file) $facts[] = "$n brings its own copy: $file";
       $facts[] = "removing {$o['plugin']} removes $full; " . implode(' and ', array_keys($others)) . ' then lack' . (count($others) > 1 ? '' : 's') . ' it until the next reboot';
       if (isset($notes[$r['name']]['note'])) $facts[] = (string)$notes[$r['name']]['note'];
@@ -1101,8 +1181,8 @@ final class CcScan
   const MAX_SO = 8 << 20;
   private function perlModules(): void
   {
-    $perl = '';
-    foreach ($this->records() as $r) if ($r['name'] === 'perl') $perl = $r['version'];
+    $perl = ''; $perlFull = '';
+    foreach ($this->records() as $full => $r) if ($r['name'] === 'perl') { $perl = $r['version']; $perlFull = $full; }
     if (!preg_match('/^5\.(\d+)/', $perl, $pm)) return;
     foreach ($this->records() as $full => $r) {
       if ($r['name'] === 'perl') continue;
@@ -1114,11 +1194,13 @@ final class CcScan
       foreach (array_slice($so, 0, 40) as $f) {
         $t = $this->read($f, self::MAX_SO);
         if ($t === null || !preg_match('/\x00v5\.(\d+)\.(\d+)\x00/', $t, $m)) continue;
-        if ((int)$m[1] !== (int)$pm[1]) $bad[] = preg_replace('#^.*/auto/#', '', $f) . " (built for perl 5.$m[1])";
+        // shown from the module's own folder under auto/, with the full path (from the package record) in the tooltip
+        $short = (string)preg_replace('#^.*/auto/#', '', $f);
+        if ((int)$m[1] !== (int)$pm[1]) $bad[] = ["$short (built for perl 5.$m[1])", [$short => $f]];
       }
       if (!$bad) continue;
       $this->add('runtime', 'warning', "perlxs-$full", count($bad) . " perl module" . (count($bad) > 1 ? 's' : '') . " of a plugin's package do not load with this server's perl $perl",
-        array_merge(["package $full, from " . $this->whoText($o + ['pkg' => ''])], array_slice($bad, 0, 8), count($bad) > 8 ? [(count($bad) - 8) . ' more'] : [], ["installed perl: $perl (its package record)"]),
+        array_merge([["package $full, from " . $this->whoText($o + ['pkg' => '']), $this->recPath($full)]], array_slice($bad, 0, 8), count($bad) > 8 ? [(count($bad) - 8) . ' more'] : [], [["installed perl: $perl (its package record)", ['its package record' => self::RECORDS . "/$perlFull"]]]),
         'perl-xs-mismatch');
     }
   }
@@ -1130,8 +1212,8 @@ final class CcScan
     $bl = []; $opt = [];
     foreach ($this->glob('/boot/config/modprobe.d/*.conf') as $f)
       foreach ($this->lines($f) as $i => $l) {
-        if (preg_match('/^\s*blacklist\s+(\S+)/', $l, $m)) $bl[$m[1]][] = basename($f) . ':' . ($i + 1);
-        if (preg_match('/^\s*options\s+(\S+)\s+(.*)$/', $l, $m)) $opt[$m[1]][] = basename($f) . ':' . ($i + 1) . ' ' . trim($m[2]);
+        if (preg_match('/^\s*blacklist\s+(\S+)/', $l, $m)) $bl[$m[1]][] = [basename($f) . ':' . ($i + 1), [basename($f) => $f]];
+        if (preg_match('/^\s*options\s+(\S+)\s+(.*)$/', $l, $m)) $opt[$m[1]][] = [basename($f) . ':' . ($i + 1) . ' ' . trim($m[2]), [basename($f) => $f]];
       }
     $loaded = [];
     foreach ($this->lines('/proc/modules') as $l) if ($l !== '') $loaded[strtok($l, ' ')] = true;
@@ -1149,7 +1231,7 @@ final class CcScan
         if (preg_match('#^/boot/config/modprobe\.d/([A-Za-z0-9._-]+\.conf)$#', $t, $m)) $writers[$m[1]][$n] = "$file:$line, $how";
     foreach ($writers as $file => $by) if (count($by) > 1)
       $this->add('modprobe', 'notice', "shared-$file", count($by) . " installed plugins use /boot/config/modprobe.d/$file", array_merge(
-        array_map(fn($n) => "$n ($by[$n])", array_keys($by)), [in_array($file, $files, true) ? "$file exists now" : "$file does not exist now"]), 'modprobe-shared-file');
+        array_map(fn($n) => "$n ($by[$n])", array_keys($by)), [[in_array($file, $files, true) ? "$file exists now" : "$file does not exist now", [$file => "/boot/config/modprobe.d/$file"]]]), 'modprobe-shared-file');
   }
 
   /* ---------- 9. kernel and power settings written by several plugins ---------- */
@@ -1245,11 +1327,11 @@ final class CcScan
     foreach ($this->glob('/boot/config/plugins/*/*.cron') as $f)
       foreach ($this->lines($f) as $i => $l)
         if (preg_match('/^\s*([0-9]+)\s+([0-9]+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(.+)$/', $l, $m))
-          $at[sprintf('%02d:%02d', $m[2], $m[1]) . " {$m[3]} {$m[4]} {$m[5]}"][basename(dirname($f))] = basename($f) . ':' . ($i + 1) . ': ' . self::clean($l, 160);
+          $at[sprintf('%02d:%02d', $m[2], $m[1]) . " {$m[3]} {$m[4]} {$m[5]}"][basename(dirname($f))] = [basename($f) . ':' . ($i + 1) . ': ' . self::clean($l, 160), [basename($f) => $f]];
     foreach ($at as $when => $by) if (count($by) > 1) {
       [$hm, $dom, $mon, $dow] = explode(' ', $when);
       $days = ($dom === '*' && $mon === '*' && $dow === '*') ? 'every day' : "day $dom, month $mon, weekday $dow";
-      $this->add('cron', 'info', "cron-$when", count($by) . " plugins start a job at $hm, $days", array_map(fn($n) => "$n: {$by[$n]}", array_keys($by)), 'cron-overlap');
+      $this->add('cron', 'info', "cron-$when", count($by) . " plugins start a job at $hm, $days", array_map(fn($n) => ["$n: {$by[$n][0]}", $by[$n][1]], array_keys($by)), 'cron-overlap');
     }
     if (!$at) $this->notes[] = 'Schedules: install Timetable for overlap warnings that know how long jobs run.';
   }
@@ -1295,7 +1377,7 @@ final class CcScan
     $recent = []; $n = 0;
     $it = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($root, FilesystemIterator::SKIP_DOTS), RecursiveIteratorIterator::SELF_FIRST);
     foreach ($it as $f) {
-      if (++$n > 20000) { $this->notes[] = 'flash: stopped after 20000 entries'; break; }
+      if (++$n > 20000) { $this->notes[] = 'Flash writes: stopped after 20000 entries'; break; }
       if (!$f->isFile() || $f->isLink()) continue;
       $age = $this->now - $f->getMTime();
       if ($age < 0 || $age > 86400) continue;
@@ -1311,8 +1393,8 @@ final class CcScan
       if (in_array($owner, $this->kb['stock']['flash_dirs'] ?? ['dynamix', 'dockerMan'], true)) { $unraid = ($unraid ?? 0) + 1; continue; }
       $recent[$owner][] = [$rel, $age];
     }
-    if (!empty($unraid)) $this->notes[] = "flash: $unraid file(s) written in the last day by Unraid itself (its own settings folders), not counted";
-    if (!empty($other)) $this->notes[] = "flash: $other file(s) written in the last day by installs and updates or outside plugin folders (packages, .plg files, Unraid's settings), not counted";
+    if (!empty($unraid)) $this->notes[] = "Flash writes: $unraid file(s) written in the last day by Unraid itself (its own settings folders), not counted";
+    if (!empty($other)) $this->notes[] = "Flash writes: $other file(s) written in the last day by installs and updates or outside plugin folders (packages, .plg files, Unraid's settings), not counted";
     foreach ($recent as $owner => $files) {
       $hour = array_filter($files, fn($x) => $x[1] < 3600);
       $db = array_filter($files, fn($x) => preg_match('/\.(sqlite3?|db|log|journal|wal|rrd)$/i', $x[0]) && $x[1] < 3600);
@@ -1342,7 +1424,7 @@ final class CcScan
   private function leftovers(): void
   {
     $extra = $this->glob('/boot/extra/*.t?z');
-    if ($extra) $this->add('leftover', 'info', 'boot-extra', count($extra) . ' package(s) in /boot/extra are installed at every boot, by no plugin', array_map('basename', $extra), 'boot-extra');
+    if ($extra) $this->add('leftover', 'info', 'boot-extra', count($extra) . ' package(s) in /boot/extra are installed at every boot, by no plugin', array_map(fn($f) => [basename($f), [basename($f) => $f]], $extra), 'boot-extra');
     foreach ($this->records() as $full => $r)
       if ($this->origin($r['location'])['kind'] === 'orphan')
         $this->add('leftover', 'warning', "orphan-$full", "Package $full comes from the folder of a plugin that is not installed", ["PACKAGE LOCATION: {$r['location']}"], 'orphan-package');
@@ -1365,8 +1447,8 @@ final class CcScan
     foreach ($this->plugins() as $n => $p)
       foreach ($this->glob("/boot/config/plugins/$n/*.cfg") as $cfg)
         foreach ($this->lines($cfg) as $l)
-          if (preg_match('/^\s*([A-Za-z_]*PORT[A-Za-z_]*)\s*=\s*"?(\d{2,5})"?\s*$/i', $l, $m)) $claims[(int)$m[2]][$n] = basename($cfg) . " {$m[1]}={$m[2]}";
+          if (preg_match('/^\s*([A-Za-z_]*PORT[A-Za-z_]*)\s*=\s*"?(\d{2,5})"?\s*$/i', $l, $m)) $claims[(int)$m[2]][$n] = [basename($cfg) . " {$m[1]}={$m[2]}", [basename($cfg) => $cfg]];
     foreach ($claims as $port => $by)
-      if (count($by) > 1) $this->add('port', 'warning', "port-$port", count($by) . " plugins are set to use port $port", array_map(fn($n) => "$n: {$by[$n]}", array_keys($by)));
+      if (count($by) > 1) $this->add('port', 'warning', "port-$port", count($by) . " plugins are set to use port $port", array_map(fn($n) => ["$n: {$by[$n][0]}", $by[$n][1]], array_keys($by)));
   }
 }

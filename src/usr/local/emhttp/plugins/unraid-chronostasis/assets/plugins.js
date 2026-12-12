@@ -37,6 +37,34 @@
   });
   if (me.getAttribute('data-running') === '1') setTimeout(wait, 1500);
 
+  // Related findings: a link opens the finding it names, marks it and moves the focus to its summary, so the keyboard
+  // goes on from there. The address is left alone (Unraid's own page script reads it); without this script the link
+  // still scrolls to the finding.
+  function reveal(id) {
+    var d = document.getElementById(id);
+    if (!d || d.tagName !== 'DETAILS' || !root.contains(d)) return false;
+    var was = root.querySelectorAll('.cc-hit');
+    for (var i = 0; i < was.length; i++) was[i].classList.remove('cc-hit');
+    d.open = true; d.classList.add('cc-hit');
+    var s = d.querySelector('summary');
+    if (s) s.focus({ preventScroll: true });
+    d.scrollIntoView({ block: 'start' });
+    return true;
+  }
+  root.addEventListener('click', function (e) {
+    var a = e.target.closest ? e.target.closest('a.cc-jump') : null;
+    if (a && reveal(a.getAttribute('href').slice(1))) e.preventDefault();
+  });
+  if (/^#cc-f-[0-9a-f]+$/.test(location.hash)) reveal(location.hash.slice(1));
+  // a path tooltip shows while its name has focus; Escape hides it until the focus leaves (WAI-ARIA APG tooltip)
+  root.addEventListener('keydown', function (e) {
+    var t = e.target;
+    if (e.key === 'Escape' && t.classList && t.classList.contains('cc-pathref')) t.classList.add('cc-tipoff');
+  });
+  root.addEventListener('focusout', function (e) {
+    if (e.target.classList && e.target.classList.contains('cc-pathref')) e.target.classList.remove('cc-tipoff');
+  });
+
   var box = document.getElementById('cc-share'), text = document.getElementById('cc-share-text');
   var copyBtn = document.getElementById('cc-share-copy'), msg = document.getElementById('cc-share-msg');
   copy.addEventListener('click', function () {

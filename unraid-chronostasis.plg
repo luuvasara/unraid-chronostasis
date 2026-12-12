@@ -2,12 +2,12 @@
 <!DOCTYPE PLUGIN [
   <!ENTITY name      "unraid-chronostasis">
   <!ENTITY author    "Chronostasis project">
-  <!ENTITY version   "2026.12.11c">
+  <!ENTITY version   "2026.12.12a">
   <!ENTITY gitURL    "https://raw.githubusercontent.com/luuvasara/unraid-chronostasis/main">
   <!ENTITY pluginURL "&gitURL;/&name;.plg">
   <!ENTITY pkg       "&name;-&version;-x86_64-1.txz">
   <!ENTITY pkgURL    "&gitURL;/packages/&pkg;">
-  <!ENTITY md5       "3b474c2d3341caf822a1ea1dd6b33e7f">
+  <!ENTITY md5       "b12932268b3360d0aac1dddd1ba38086">
 ]>
 <!-- Compares saved Docker templates with Community Applications and helps upgrade them through Unraid's form.
      Bump &version; on EVERY change (YYYY.MM.DD plus an optional letter); build.sh fills in &md5; and makes CHANGELOG.md from <CHANGES>, the one place to write the changes.
@@ -16,6 +16,25 @@
         launch="Settings/Chronostasis" pluginURL="&pluginURL;" support="https://github.com/luuvasara/unraid-chronostasis/issues">
 
 <CHANGES>
+###2026.12.12a
+- Fix: a template default written as a list, ex. yes|no, was shown as "yes|no". Unraid's form shows such a Variable as a list and sets the first choice when the value is not one of them, so the page now shows the value that will be set and the choices: "yes (a list: yes or no; Unraid picks the first)", with one line on why. For Default differs it says when your value is not one of the choices, as then the form shows the first one and Apply saves it. Masked fields still show nothing.
+- Fix: Include it on a Label or Path whose default holds a "|" (ex. Host(`a`) || Host(`b`)) wrote only the part before it. Only a Variable is a list in Unraid's form; other types now take the whole default.
+- The Upgrade page names the first choice for a value that is off its list, ex. "CACHE_MODE (full)".
+- Template address: the card shows the address in your settings as text and the one Community Applications lists now as a link, and says that Unraid keeps the address with the settings but runs nothing from it, so the app is not affected. It is now one of the other differences, no longer one to check.
+- A template the same author moved (same image name, and the same GitHub account or support link) is said to be a move, with that evidence, whether the old address still answers or is gone (404). Where the GitHub account or the image differ, the card names the difference.
+- Upgrade for a template address: an upgrade takes the current address and its icon (before, the upgraded settings kept the old address, and Unraid's form keeps that field hidden). "Use the current address" is an upgrade on its own; "Keep the old address" leaves it. The reinstall advice is gone: Upgrade already saves a backup and opens Unraid's form, and Apply there recreates the container.
+- Image differs: both images are named with their registry (Docker Hub, ghcr.io) and a link to its page. The same image name on two registries is said plainly, without "check that this is the same app". Upgrade keeps your image unless you answer "Use the template's image"; for Docker Hub the card gives one sourced reason to change (100 pulls in 6 hours per IP address without an account).
+- Extra Parameters are compared option by option, ex. --restart=always against the template's --restart=unless-stopped. Each option the template sets otherwise is one of the other differences, with "Use the template's" or "Keep mine"; your other options stay, and nothing changes unless you answer. Your own words are read for the page only and are not in the report.
+- The template name in the app's details links to the template, with its description in a tooltip.
+- Copied report: the template address line names both addresses, ex. "in use &lt;old&gt; (answers 404), current &lt;new&gt; (Community Applications lists it; the file moved)", with the same-author evidence where there is some. Before, a gone address said only "the one in use answers 404". A 410 is named as 410.
+- A container that stops after Apply: the card shows its exit code in plain words (ex. "exit 1: the app reported an error", "exit 137: it was killed, most often because it ran out of memory"), when it stopped, Docker's error, the last 40 lines of its log on request (shown on the page only, never saved) and a button to Unraid's own log window. Required fields that are empty now, or not what old settings had, are named. "Go back to the old settings" comes first.
+- Fix: after "Try again", a container that then ran left the card at "stopped". The page stopped asking after one failed request, and a start of the same container (from the Docker tab, or by its restart policy) while the form stood open was never noticed. Both now move the card to done, with a line such as "Stopped once at 14:02 (exit 1), running after a retry at 14:06". When Docker or the server cannot be asked, the card says so and asks again.
+- Community Applications notes: the heading says what such a note is (a note Community Applications keeps for the app; the Apps tab shows it under "Attention:" in the app's info) and why it is here. A note about Privileged or host network is checked against your settings: "Your settings run it with Privileged, so this note applies", with the template's own reason quoted where its description gives one, or "does not apply to your container".
+- Every tag on an app's line (ex. moderation, other, auto-updated) and "matched by address / image / image on another registry" has a tooltip that says what it means.
+- Fix: Default differs showed your value in both rows, ex. "2048M" and "2048M". The rows now show the old default and the template's default under "Default", and your value is on its own line, ex. "Your value: 2048M (not changed)". When your value is already the new default the card says so; two sizes such as 2048M and 2G are named as the same amount when 1G counts as 1024M.
+- Plugins tab: a plugin that asks for a deprecated plugin now says which command it needs (python3), whether this server has it and which plugin brings it, and links to the related Shared command finding.
+- Plugins tab: every shortened path or package name shows its full path on hover and on keyboard focus.
+- Plugins tab: texts name other findings by the tag and heading on the page, never by internal names.
 ###2026.12.11c
 - Fix: the Plugins tab wrote times as they were at the check: "next Thu 00:30" for a Timetable overlap and "54 min ago" for a flash write still said that two days later. The check now stores the time, and the page writes it out when you look, with its date and age, ex. "written Thu 2026-12-10 00:22 (42 h ago)". The header says how old the report is, and a report older than a day says that schedules, flash writes and plugins may have changed since. A report from an earlier version says its times are as they were at the check.
 - Fix: "schedule overlaps (from Timetable)" listed advice that is not an overlap, ex. "The array does not start by itself after a reboot", which names every job that needs the array. Only Timetable's overlap findings are counted now.

@@ -111,7 +111,7 @@ grep -q 'Port in the container Host port' <<<"$P" && grep -q '8088/tcp 18088' <<
 P=$(pv "%23cs-walkother,find:Path%20/media")
 grep -q 'Host path' <<<"$P" && grep -q '/media /mnt/user/FakeMedia' <<<"$P" && ok "Path and host path" || bad "path: $P"
 P=$(pv "%23cs-walkother,find:shape-pair:%20Variable%20LOG_LEVEL")
-grep -q 'LOG_LEVEL FAKEVALUE-level' <<<"$P" && grep -q 'template default is now debug' <<<"$P" && ok "default change: your value stays" || bad "default change: $P"
+grep -q 'Key Default Old settings LOG_LEVEL info Template LOG_LEVEL debug' <<<"$P" && grep -q 'Your value: FAKEVALUE-level (not changed)' <<<"$P" && grep -q 'template default is now debug' <<<"$P" && ok "default change: the two defaults, your value apart" || bad "default change: $P"
 P=$(pv "%23cs-walkother,find:RUN_MODE")
 grep -q '(not required)' <<<"$P" && grep -q 'RUN_MODE FAKEVALUE-mode (required)' <<<"$P" && ok "required change" || bad "required: $P"
 grep -q "You make the change in Unraid" <<<"$P" && ok "the preview says where the change is made" || bad "no pointer to the form"

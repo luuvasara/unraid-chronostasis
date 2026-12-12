@@ -100,24 +100,26 @@ t($dv['findings'] === [] && $dv['moved'] === [], 'a Device the template leaves f
 t($warned($pair('', [$rq + ['Target' => '9000', 'Type' => 'Port', 'Mode' => 'tcp']], ['network' => 'container:vpn'])) === [], 'a required Port of a container-networked app does not apply: no warning');
 t($warned($pair($c('Same', 'K', 'Variable'), [['Name' => 'Same', 'Target' => 'K', 'Type' => 'Variable', 'Required' => 'true']])) === [], 'a field that became required but is there: no warning');
 
-/* image, address and moderation findings stay what the summary counts; field differences are quiet by default */
+/* image and moderation findings stay what the summary counts; field differences and template addresses are other
+   differences (an address is not used by Unraid's form for anything, so nothing about the app depends on it) */
 $rc = cs_apply_dismissed(['apps' => array_values($A)], []);
 $byName = array_column($rc['apps'], null, 'name');
 $checked = fn($n) => array_column(array_values(array_filter($byName[$n]['findings'], fn($f) => !empty($f['check']))), 'kind');
-t($checked('moved') === ['address', 'moderation', 'image'], 'moved image, other address and a moderator comment are all to check');
-t($checked('dead') === ['address', 'moderation'], 'a dead address and deprecated are to check');
+t($checked('moved') === ['moderation', 'image'], 'moved image and a moderator comment are to check, the other address is not');
+t($checked('dead') === ['moderation'], 'deprecated is to check, the dead address is not');
+t(in_array('address', array_column($byName['dead']['findings'], 'kind'), true), 'and the dead address is still in the report');
 t($checked('alpha') === [], 'field differences with no warning are not to check');
 t(count($byName['alpha']['findings']) > 0, 'and they are still in the report');
 t($checked('shape-required-path') === ['new'] && $checked('shape-variable-target') === ['renamed'], 'a required gap and a renamed variable are to check');
 $all = 0; foreach ($rc['apps'] as $a) $all += count($a['findings']);
-t(($rc['counts']['issues'] ?? null) === 8 && ($rc['counts']['issueApps'] ?? null) === 5, 'summary: 8 to check on 5 apps');
-t(($rc['counts']['others'] ?? null) === $all - 8, 'summary: every other finding is counted as an other difference');
-t(($rc['counts']['otherApps'] ?? null) === 6, 'summary: apps with other differences');
+t(($rc['counts']['issues'] ?? null) === 6 && ($rc['counts']['issueApps'] ?? null) === 5, 'summary: 6 to check on 5 apps');
+t(($rc['counts']['others'] ?? null) === $all - 6, 'summary: every other finding is counted as an other difference');
+t(($rc['counts']['otherApps'] ?? null) === 8, 'summary: apps with other differences, moved and dead by their address');
 t($rc['counts']['differ'] === 10, 'summary: apps that differ at all, the renamed-variable app included');
 $pos = array_flip(array_column($rc['apps'], 'name'));
 t($pos['moved'] < $pos['alpha'] && $pos['shape-required-path'] < $pos['shape-optional-field'], 'apps with something to check are listed before apps with only other differences');
 $dm = cs_apply_dismissed(['apps' => array_values($A)], array_column(array_map(fn($f) => ['id' => $f['id'], 'fp' => $f['fp']], $byName['shape-required-path']['findings']), null, 'id'));
-t(($dm['counts']['issues'] ?? null) === 7, 'a dismissed warning leaves the count');
+t(($dm['counts']['issues'] ?? null) === 5, 'a dismissed warning leaves the count');
 $wt = cs_share_text($rc, [], [], '2026.11.05', '7.3.4');
 t(strpos($wt, 'Variable with a new target: FROM_EMAIL_ADDRESS to FROM_ADDRESS') !== false && strpos($wt, 'Path /data (required, no default)') !== false, 'the share text names both rules');
 

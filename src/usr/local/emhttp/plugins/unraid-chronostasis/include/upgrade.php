@@ -30,14 +30,66 @@ function cs_run(array $cmd, int $timeout = 20): array {
 }
 function cs_docker(): string { return getenv('CS_DOCKER') ?: 'docker'; }
 /* The container, read field by field: a full inspect would hold every value. null: no such container. */
-function cs_container(string $name): ?array {
+function cs_container(string $name): ?array { return cs_container_read($name)[0]; }
+/* [container or null, error]. The error is '' for "no such container" and Docker's words when Docker could not be asked,
+ * ex. "Cannot connect to the Docker daemon": then nobody knows whether the container is there. */
+function cs_container_read(string $name): array {
   $f = '{{.Id}}|{{.State.Status}}|{{.State.StartedAt}}|{{index .Config.Labels "net.unraid.docker.managed"}}|{{index .Config.Labels "com.docker.compose.project"}}|{{.HostConfig.NetworkMode}}|{{.State.ExitCode}}|{{.State.Error}}';
-  [$rc, $o] = cs_run([cs_docker(), 'inspect', '--type', 'container', '--format', $f, $name]);
-  if ($rc !== 0) return null;
+  [$rc, $o, $e] = cs_run([cs_docker(), 'inspect', '--type', 'container', '--format', $f, $name]);
+  if ($rc !== 0) return [null, preg_match('/no such (container|object)/i', $e) ? '' : (cs_first_line($e) ?: "docker inspect ended with code $rc")];
   $p = explode('|', trim($o), 8);
-  if (count($p) < 8) return null;
+  if (count($p) < 8) return [null, 'docker inspect gave no state'];
   $p = array_map(fn($v) => $v === '<no value>' ? '' : $v, $p);
-  return ['id' => $p[0], 'status' => $p[1], 'started' => $p[2], 'managed' => $p[3], 'project' => $p[4], 'network' => $p[5], 'exit' => $p[6], 'error' => $p[7]];
+  return [['id' => $p[0], 'status' => $p[1], 'started' => $p[2], 'managed' => $p[3], 'project' => $p[4], 'network' => $p[5], 'exit' => $p[6], 'error' => $p[7]], ''];
+}
+function cs_first_line(string $t): string { return substr(trim(strtok(trim($t), "\n") ?: ''), 0, 300); }
+/* A Docker time as a Unix time; null for Docker's "never" (0001-01-01T00:00:00Z) or anything unreadable. */
+function cs_docker_time(string $t): ?int { $u = strtotime(preg_replace('/\.\d+Z$/', 'Z', trim($t))); return $u === false || $u <= 0 ? null : $u; }
+/* Why a container stopped: its exit code, whether the kernel killed it for memory, and when. Numbers only: Docker's
+ * error text can repeat the extra parameters, so it goes to the error file in RAM (cs_job_step), not here. */
+function cs_stop_details(string $name): ?array {
+  [$rc, $o] = cs_run([cs_docker(), 'inspect', '--type', 'container', '--format', '{{.State.ExitCode}}|{{.State.FinishedAt}}|{{.State.OOMKilled}}|{{.State.Error}}', $name]);
+  if ($rc !== 0) return null;
+  $p = explode('|', trim($o), 4);
+  if (count($p) < 4) return null;
+  return ['exit' => preg_match('/^-?\d+$/', $p[0]) ? (int)$p[0] : null, 'at' => cs_docker_time($p[1]), 'oom' => $p[2] === 'true', 'error' => trim($p[3])];
+}
+/* The last lines of a container's log, for the page only: this is never written to a file. Docker gives the app's
+ * output and its errors as two streams; with --timestamps they go back into one, in time order. Colour and other
+ * control codes go, and a line is cut at CS_LOG_WIDTH characters. */
+const CS_LOG_LINES = 40;
+const CS_LOG_WIDTH = 400;
+function cs_stop_log(string $app): array {
+  if (!cs_safe_name($app) || !isset(cs_read_json(cs_jobs_file())[$app])) return ['error' => 'Nothing is known about this app.'];
+  [$rc, $o, $e] = cs_run([cs_docker(), 'logs', '--tail', (string)CS_LOG_LINES, '--timestamps', $app], 15);
+  if ($rc !== 0) return ['error' => cs_first_line($e) ?: "docker logs ended with code $rc"];
+  $lines = [];
+  foreach ([$o, $e] as $stream) foreach (preg_split('/\r?\n/', $stream) as $l) {
+    $l = preg_replace(['/\x1B\[[0-?]*[ -\/]*[@-~]/', '/\x1B\][^\x07\x1B]*(\x07|\x1B\\\\)?/', '/\x1B./s', '/[\x00-\x08\x0B-\x1F\x7F]/'], '', $l);
+    if (trim($l) === '') continue;
+    $key = preg_match('/^(\S+?)(?:\.(\d+))?Z\s/', $l, $m) ? $m[1] . str_pad($m[2] ?? '', 9, '0') : '';
+    $cut = function_exists('mb_substr') ? mb_substr($l, 0, CS_LOG_WIDTH, 'UTF-8') : substr($l, 0, CS_LOG_WIDTH);
+    $lines[] = [$key, count($lines), $cut . ($cut !== $l ? ' [cut]' : '')];
+  }
+  usort($lines, fn($a, $b) => [$a[0], $a[1]] <=> [$b[0], $b[1]]);
+  return ['lines' => array_column(array_slice($lines, -CS_LOG_LINES), 2)];
+}
+/* Required fields of the settings Unraid holds now that are empty, or not what old settings had, ex. a password the
+ * upgraded settings left blank. Names only: masked values are left out, not even compared here. */
+function cs_required_changes(string $now, string $old): array {
+  $a = cs_xml($now); $b = cs_xml($old);
+  if ($a === null || $b === null) return [];
+  $had = [];
+  foreach (cs_configs($b) as $c) $had[cs_config_key($c)] = $c->textContent;
+  $out = [];
+  foreach (cs_configs($a) as $c) {
+    if (strtolower($c->getAttribute('Required')) !== 'true') continue;
+    $k = cs_config_key($c); $v = $c->textContent;
+    if (trim($v) === '' && trim($had[$k] ?? '') !== '') $out[] = ['label' => cs_config_label($c), 'how' => 'empty'];
+    elseif (trim($v) === '' && !isset($had[$k])) $out[] = ['label' => cs_config_label($c), 'how' => 'new'];
+    elseif (isset($had[$k]) && $had[$k] !== $v) $out[] = ['label' => cs_config_label($c), 'how' => 'changed'];
+  }
+  return $out;
 }
 /* Containers that use this one's network: they lose it when Apply recreates it. */
 function cs_dependents(string $name, string $id): array {
@@ -80,7 +132,17 @@ function cs_configs(DOMDocument $d): array {
 }
 function cs_config_key(DOMElement $c): string { return cs_field_key($c->getAttribute('Type'), $c->getAttribute('Target'), $c->getAttribute('Name'), $c->getAttribute('Mode')); }
 function cs_config_label(DOMElement $c): string { return cs_field_label($c->getAttribute('Type'), $c->getAttribute('Target'), $c->getAttribute('Name'), $c->getAttribute('Mode')); }
-function cs_first_option(string $default): string { return explode('|', $default)[0]; }
+/* Unraid's form (CreateDocker.php, makeConfig) shows a Variable whose default holds "|" as a list of the parts, ex. yes|no,
+ * and selects the saved value when it is one of them, else the first: so the first part is what Apply saves. Any other
+ * type keeps the "|" as text, ex. a Label default Host(`a`) || Host(`b`). */
+function cs_list_choices(string $type, string $default): ?array { return $type === 'Variable' && strpos($default, '|') !== false ? explode('|', $default) : null; }
+function cs_first_option(string $type, string $default): string { $c = cs_list_choices($type, $default); return $c === null ? $default : $c[0]; }
+/* the choices in words, for after the value: "a list: yes or no; Unraid picks the first" (the page has the same words) */
+function cs_list_hint(array $choices): string {
+  $w = array_map(fn($v) => $v === '' ? 'empty' : $v, $choices);
+  $last = array_pop($w);
+  return 'a list: ' . ($w ? implode(', ', $w) . ' or ' : '') . $last . '; Unraid picks the first';
+}
 function cs_is_masked(DOMElement $c, array $t = []): bool { return strtolower($c->getAttribute('Mask')) === 'true' || strtolower($t['Mask'] ?? '') === 'true'; }
 
 /* What the answers ask for: renames [saved key => template key], includes [template key], and the lists for the page.
@@ -89,7 +151,13 @@ function cs_is_masked(DOMElement $c, array $t = []): bool { return strtolower($c
 function cs_upgrade_ops(array $a, array $answers): array {
   $by = [];
   foreach (array_merge($a['findings'] ?? [], $a['dismissed'] ?? []) as $f) $by[$f['id'] ?? ''] = $f;
-  $ops = ['renames' => [], 'includes' => [], 'heads' => [], 'own' => [], 'left' => []];
+  $ops = ['renames' => [], 'includes' => [], 'heads' => [], 'own' => [], 'left' => [], 'address' => false, 'addressAsked' => false, 'image' => '', 'params' => []];
+  /* a template address that is not the one Community Applications lists: an upgrade takes the current one and its icon,
+     unless the answer is to keep the old one. "Use the current address" is an upgrade on its own. Where the GitHub
+     account or the image differ the page names that; the image stays yours unless you answer for the template's. */
+  $keepAddr = false;
+  foreach ($answers as $x) if (($by[$x['id'] ?? '']['kind'] ?? '') === 'address' && ($x['type'] ?? '') === 'keep') $keepAddr = true;
+  foreach (array_merge($a['findings'] ?? [], $a['dismissed'] ?? []) as $f) if (($f['kind'] ?? '') === 'address' && ($f['feed'] ?? '') !== '' && !$keepAddr) $ops['address'] = true;
   foreach ($answers as $x) {
     $f = $by[$x['id'] ?? ''] ?? null;
     if ($f === null) continue;
@@ -113,6 +181,12 @@ function cs_upgrade_ops(array $a, array $answers): array {
       $ops['own'][] = (string)$f['label'];
     } elseif ($type === 'leave' && $f['kind'] === 'new') {
       $ops['left'][] = (string)$f['label'];
+    } elseif ($type === 'address' && $f['kind'] === 'address' && $ops['address']) {
+      $ops['addressAsked'] = true;
+    } elseif ($type === 'image' && $f['kind'] === 'image') {
+      $ops['image'] = (string)$f['label'];
+    } elseif ($type === 'param' && $f['kind'] === 'param' && is_array($f['words'] ?? null)) {
+      $ops['params'][substr((string)$f['key'], 6)] = array_map('strval', $f['words']);
     }
   }
   return $ops;
@@ -154,7 +228,7 @@ function cs_upgrade_build(string $savedFile, array $tpl, array $ops): ?array {
     $t = $R[$k];
     $c = $d->createElement('Config');
     foreach (['Name', 'Target', 'Default', 'Mode', 'Description', 'Type', 'Display', 'Required', 'Mask'] as $a) $c->setAttribute($a, $t[$a]);
-    $value = cs_first_option($t['Default']);
+    $value = cs_first_option((string)$t['Type'], (string)$t['Default']);
     $c->appendChild($d->createTextNode($value));
     $empty = trim($value) === '';
     $req = strtolower($t['Required']) === 'true';
@@ -162,9 +236,49 @@ function cs_upgrade_build(string $savedFile, array $tpl, array $ops): ?array {
     if ($last) $last->parentNode->insertBefore($c, $last->nextSibling); else $d->documentElement->appendChild($c);
     $last = $c;
     $v = strtolower($t['Mask']) === 'true' ? 'hidden' : ($empty ? ($req ? "you fill this in, in Unraid's form" : 'empty') : $value);
+    $choices = $v === 'hidden' ? null : cs_list_choices((string)$t['Type'], (string)$t['Default']);
     $row = ['type' => $t['Type'], 'head' => $ops['heads'][$k] ?? 'You answered Include it', 'old' => ['', 'not in old settings', true],
-            'new' => [cs_config_label($c), $v, $empty || $v === 'hidden'], 'first' => $empty && $req];
+            'new' => [cs_config_label($c), $v, $empty || $v === 'hidden', $choices === null ? '' : cs_list_hint($choices)], 'first' => $empty && $req];
     $rows[] = $row;
+  }
+  /* the address Community Applications lists now, and the icon from there. Unraid's form keeps its Template URL field
+     hidden (CreateDocker.php, contTemplateURL in a noshow block), so an upgrade is the way to it. "false" says on purpose
+     that there is no address. */
+  $cur = (string)($tpl['url'] ?? ''); $el = [];
+  foreach ($d->documentElement->childNodes as $n) if ($n instanceof DOMElement) $el[$n->tagName] = $n;
+  $was = isset($el['TemplateURL']) ? trim($el['TemplateURL']->textContent) : '';
+  /* the image, when you answered for the template's: Apply pulls it and recreates the container with it */
+  $notes = [];
+  if (($ops['image'] ?? '') !== '' && isset($el['Repository']) && trim($el['Repository']->textContent) !== $ops['image']) {
+    $rows[] = ['type' => '', 'head' => 'Image: you answered Use the template\'s image', 'old' => ['Repository', trim($el['Repository']->textContent), false], 'new' => ['Repository', $ops['image'], false]];
+    $el['Repository']->textContent = $ops['image'];
+  }
+  /* Extra Parameters options you answered for: the template's words replace yours for that option, the rest stays */
+  if (!empty($ops['params'])) {
+    $xp = isset($el['ExtraParams']) ? trim($el['ExtraParams']->textContent) : '';
+    $list = cs_param_list($xp);
+    if ($list === null || preg_match('/[\'"\\\\]/', $xp)) $notes[] = 'Extra Parameters were left as they are, because they use quotes or the shell: change ' . implode(', ', array_keys($ops['params'])) . ' in the form by hand if you want the template\'s.';
+    else {
+      foreach ($ops['params'] as $k => $words) {
+        $at = null;
+        foreach ($list as $i => $o) if ($o['key'] === $k) { if ($at === null) $at = $i; else unset($list[$i]); }
+        if ($at === null) $list[] = ['key' => $k, 'value' => null, 'words' => $words]; else $list[$at]['words'] = $words;
+      }
+      $now = implode(' ', array_map(fn($o) => implode(' ', array_map('cs_shell_word', $o['words'])), $list));
+      if ($now !== $xp) {
+        if (!isset($el['ExtraParams'])) { $el['ExtraParams'] = $d->createElement('ExtraParams'); $d->documentElement->appendChild($el['ExtraParams']); }
+        $el['ExtraParams']->textContent = $now;
+        $rows[] = ['type' => '', 'head' => 'Extra Parameters: you answered Use the template\'s for ' . implode(', ', array_keys($ops['params'])), 'old' => ['Extra Parameters', $xp === '' ? 'none' : $xp, $xp === ''], 'new' => ['Extra Parameters', $now, false]];
+      }
+    }
+  }
+  if (!empty($ops['address']) && ($rows || $ops['includes'] || $ops['renames'] || !empty($ops['addressAsked'])) && cs_http_url($cur) !== '' && strtolower($was) !== 'false' && cs_url_key($was) !== cs_url_key($cur)) {
+    foreach (['TemplateURL' => $cur, 'Icon' => cs_http_url($tpl['icon'] ?? '')] as $tag => $v) {
+      if ($v === '') continue;
+      if (!isset($el[$tag])) { $el[$tag] = $d->createElement($tag); $d->documentElement->appendChild($el[$tag]); }
+      $el[$tag]->textContent = $v;
+    }
+    $rows[] = ['type' => '', 'head' => 'Template address: the one Community Applications lists now', 'old' => ['Template address', $was === '' ? 'none' : $was, $was === ''], 'new' => ['Template address', $cur, false]];
   }
   foreach (cs_configs($d) as $c) {
     if (!in_array($c, $top, true) && strtolower($c->getAttribute('Required')) === 'true' && trim($c->textContent) === '' && $c->getAttribute('Default') === '') { $c->setAttribute('Display', 'always'); $top[] = $c; }
@@ -172,7 +286,7 @@ function cs_upgrade_build(string $savedFile, array $tpl, array $ops): ?array {
   $first = cs_configs($d)[0] ?? null;
   foreach (array_reverse($top) as $c) { if ($c !== $first) { $first->parentNode->insertBefore($c, $first); $first = $c; } }
   usort($rows, fn($a, $b) => (int)!empty($b['first']) <=> (int)!empty($a['first']));
-  return ['xml' => $d->saveXML(), 'rows' => $rows];
+  return ['xml' => $d->saveXML(), 'rows' => $rows, 'notes' => $notes];
 }
 /* Which of the newer elements this Unraid's form keeps. postToXML() in the form writes only the elements it knows.
  * <Memory> came with webgui PR #2673 (commit 4d18192fb) and <ExtraNetworks> with PR #2687 (commit 38e559efc), both
@@ -208,12 +322,13 @@ function cs_upgrade_warnings(string $xml): array {
     $v = $c->textContent; $def = $c->getAttribute('Default'); $l = cs_config_label($c);
     if (strpbrk($v, '<>') !== false) $tags[] = $l;
     if ($v === '' && $def !== '' && strtolower($c->getAttribute('Required')) !== 'true') $empty[] = $l;
-    if ($v !== '' && strpos($def, '|') !== false && !in_array($v, explode('|', $def), true)) $list[] = $l;
+    $choices = cs_list_choices($c->getAttribute('Type'), $def);
+    if ($v !== '' && $choices !== null && !in_array($v, $choices, true)) $list[] = cs_is_masked($c) ? $l : $l . ' (' . ($choices[0] === '' ? 'empty' : $choices[0]) . ')';
   }
   $w = cs_drop_warnings($xml);
   if ($tags) $w[] = 'Unraid removes < and > from a value when the form loads: ' . implode(', ', $tags) . '. Check these in the form.';
   if ($empty) $w[] = 'Left empty, so Unraid fills in the template default: ' . implode(', ', $empty) . '.';
-  if ($list) $w[] = "Unraid's form shows a list here and the value is not on it, so it would pick the first option: " . implode(', ', $list) . '.';
+  if ($list) $w[] = "Unraid's form shows a list here and the value is not on it, so it would pick the first option, named in brackets: " . implode(', ', $list) . '.';
   return $w;
 }
 function cs_plan_live(array $a, string $savedFile): array {
@@ -239,8 +354,9 @@ function cs_plan_app(array $a, array $tpl, array $answers): ?array {
   $file = cs_saved_file($a);
   if ($file === null || !cs_safe_name((string)$a['name'])) return null;
   $ops = cs_upgrade_ops($a, $answers);
-  if (!$ops['renames'] && !$ops['includes'] && !$ops['own'] && !$ops['left']) return null;
-  if (!$ops['renames'] && !$ops['includes']) return ['name' => $a['name'], 'rows' => [], 'own' => $ops['own'], 'left' => $ops['left'], 'warnings' => [], 'blocks' => [], 'pinned' => $a['pinned'] ?? ''];
+  $changes = $ops['renames'] || $ops['includes'] || !empty($ops['addressAsked']) || ($ops['image'] ?? '') !== '' || !empty($ops['params']);
+  if (!$changes && !$ops['own'] && !$ops['left']) return null;
+  if (!$changes) return ['name' => $a['name'], 'rows' => [], 'own' => $ops['own'], 'left' => $ops['left'], 'warnings' => [], 'blocks' => [], 'pinned' => $a['pinned'] ?? ''];
   if (cs_stamp($file) !== ($a['stamp'] ?? '')) return ['name' => $a['name'], 'rows' => [], 'own' => [], 'left' => [], 'warnings' => [], 'pinned' => '', 'blocks' => ['Old settings changed since the last check. Press Check now and go through the issues again.']];
   $b = cs_upgrade_build($file, $tpl, $ops);
   if ($b === null) return null;
@@ -248,7 +364,7 @@ function cs_plan_app(array $a, array $tpl, array $answers): ?array {
   $skip = array_values(array_intersect_key($tpl['quoted'] ?? [], array_flip(array_merge(array_values($ops['renames']), $ops['includes']))));
   if ($skip) $warn[] = 'Left out of the upgraded settings, because the template has a double quote in them that Unraid\'s form would not handle safely: '
     . implode(', ', $skip) . '. Add or change these in the form by hand if you need them.';
-  return ['name' => $a['name'], 'rows' => $b['rows'], 'own' => $ops['own'], 'left' => $ops['left'], 'warnings' => array_merge($warn, cs_upgrade_warnings($b['xml'])), 'blocks' => $block,
+  return ['name' => $a['name'], 'rows' => $b['rows'], 'own' => $ops['own'], 'left' => $ops['left'], 'warnings' => array_merge($warn, $b['notes'], cs_upgrade_warnings($b['xml'])), 'blocks' => $block,
           'pinned' => $a['pinned'] ?? '', 'backupDir' => rtrim(cs_path('config'), '/') . '/backups/' . $a['name'] . '/'];
 }
 
@@ -382,27 +498,6 @@ function cs_upgrade_cancel(string $app): bool {
   }, false);
 }
 
-/* ExtraParams as the shell would split them, or null when they use the shell for more than that. */
-function cs_split_args(string $s): ?array {
-  $out = []; $cur = ''; $in = false; $q = '';
-  for ($i = 0, $n = strlen($s); $i < $n; $i++) {
-    $ch = $s[$i];
-    if ($q !== '') {
-      if ($ch === $q) $q = '';
-      elseif ($ch === '\\' && $q === '"' && $i + 1 < $n) $cur .= $s[++$i];
-      // inside double quotes the shell still expands $ and `: Unraid runs the parameters through one, this check does not
-      elseif ($q === '"' && ($ch === '$' || $ch === '`')) return null;
-      else $cur .= $ch;
-    } elseif ($ch === '\'' || $ch === '"') { $q = $ch; $in = true; }
-    elseif ($ch === '\\' && $i + 1 < $n) { $cur .= $s[++$i]; $in = true; }
-    elseif (ctype_space($ch)) { if ($in) { $out[] = $cur; $cur = ''; $in = false; } }
-    elseif (strpos(';|&$`<>()', $ch) !== false) return null;
-    else { $cur .= $ch; $in = true; }
-  }
-  if ($q !== '') return null;
-  if ($in) $out[] = $cur;
-  return $out;
-}
 /* No -e value goes on this command line, and the temporary name stays the only name. */
 function cs_recheck_args(array $args): array {
   $out = [];
@@ -465,28 +560,36 @@ function cs_saved_differs(string $saved, string $want): array {
   return $out;
 }
 /* Where one job stands. Called while the page is open: Apply happens in another tab and tells nobody. Apply writes the
- * template first and removes the container after that, so a change of either means Apply was pressed. */
+ * template first and removes the container after that, so a change of either means Apply was pressed. The same
+ * check runs after Try again or Go back, with the same CS_SETTLE and CS_UP. */
 function cs_job_step(array &$j, string $app): void {
   $phase = $j['phase'] ?? '';
   if (!in_array($phase, ['form', 'working', 'failed'], true)) return;
   $saved = rtrim(cs_path('templates'), '/') . '/' . basename((string)$j['file']);
-  $c = cs_container($app);
+  [$c, $err] = cs_container_read($app);
+  /* Docker did not answer: the job stays where it was, and the page says the state could not be read */
+  if ($err !== '') { $j['unread'] = $err; return; }
+  unset($j['unread']);
   $stamp = cs_stamp($saved);
   $id = $c['id'] ?? '';
+  $up = $c !== null && $c['status'] === 'running' ? cs_docker_time($c['started']) : null;
+  /* The container that stopped runs now, with the settings it stopped with: started from the Docker tab, by its
+   * restart policy, or while the form of a Try again stood open unapplied. Its id and the saved file are those of the
+   * failure, so it is that container, not a new one. */
+  $fail = $j['fail'] ?? null;
+  if (is_array($fail) && $up !== null && $id === ($fail['id'] ?? '') && $stamp === ($fail['stamp'] ?? '') && $up >= (int)($fail['at'] ?? 0)) {
+    if (time() - $up < cs_settle('CS_UP', CS_UP)) return;
+    if (!empty($j['prior'])) { $j = array_merge($j, $j['prior']); unset($j['prior']); }
+    cs_job_done($j, $app, $saved, (string)($fail['attempt'] ?? ($j['attempt'] ?? 'upgraded')), $up, 'start');
+    return;
+  }
   if ($stamp === ($j['baseStamp'] ?? '') && $id === ($j['baseId'] ?? '')) return;
   $wrote = $stamp !== ($j['baseStamp'] ?? '') ? (int)@filemtime($saved) : (int)($j['since'] ?? time());
   $settled = time() - $wrote >= cs_settle('CS_SETTLE', CS_SETTLE);
   $new = $id !== '' && $id !== ($j['baseId'] ?? '');
-  if ($c !== null && $new && $c['status'] === 'running') {
-    $up = strtotime(preg_replace('/\.\d+Z$/', 'Z', $c['started']));
-    if ($up !== false && time() - $up < cs_settle('CS_UP', CS_UP)) { if ($phase === 'form') $j['phase'] = 'working'; return; }
-    $done = ($j['attempt'] ?? '') === 'old' ? 'restored' : 'applied';
-    $file = cs_upgrade_file($app);
-    if ($done === 'applied' && is_file($file)) $j['differs'] = cs_saved_differs($saved, $file);
-    @unlink($file);
-    $j['phase'] = $done; $j['outcome'] = $done; $j['when'] = time();
-    unset($j['errorFrom'], $j['container'], $j['checked'], $j['prior']);
-    @unlink(cs_error_file($app));
+  if ($new && $up !== null) {
+    if (time() - $up < cs_settle('CS_UP', CS_UP)) { if ($phase === 'form') $j['phase'] = 'working'; return; }
+    cs_job_done($j, $app, $saved, ($j['attempt'] ?? '') === 'old' ? 'old' : 'upgraded', $up, 'apply');
     return;
   }
   $state = $c === null ? 'missing' : ($new ? ($c['status'] === 'created' ? 'created' : 'stopped') : 'unchanged');
@@ -494,11 +597,16 @@ function cs_job_step(array &$j, string $app): void {
   if ($state === 'unchanged') $settled = time() - $wrote >= 8 * cs_settle('CS_SETTLE', CS_SETTLE);
   if (!$settled) { if ($phase === 'form') $j['phase'] = 'working'; return; }
   $key = "$stamp|$id";
+  $d = $state === 'stopped' || $state === 'created' ? cs_stop_details($app) : null;
+  /* a container that stopped can be started again: what is known about this stop, for the card and the history line */
+  if ($state === 'stopped' || $state === 'created')
+    $j['fail'] = ['id' => $id, 'stamp' => $stamp, 'attempt' => ($j['attempt'] ?? '') === 'old' ? 'old' : 'upgraded',
+      'at' => $d['at'] ?? ($j['fail']['at'] ?? time()), 'exit' => $state === 'stopped' ? ($d['exit'] ?? null) : null, 'oom' => (bool)($d['oom'] ?? false), 'restarting' => ($c['status'] ?? '') === 'restarting'];
   if (($j['checked'] ?? '') !== $key) {
     $j['checked'] = $key;
     [$from, $text] = ['', ''];
     if ($state === 'created' && trim($c['error']) !== '') [$from, $text] = ['docker', trim($c['error'])];
-    elseif ($state === 'stopped') [$from, $text] = ['', ''];
+    elseif ($state === 'stopped') [$from, $text] = trim((string)($d['error'] ?? '')) !== '' ? ['docker', trim($d['error'])] : ['', ''];
     else [$from, $text] = cs_recheck($saved);
     $j['errorFrom'] = $from;
     cs_write_private(cs_error_file($app), $text);
@@ -507,14 +615,31 @@ function cs_job_step(array &$j, string $app): void {
   }
   $j['container'] = $state; $j['phase'] = 'failed';
 }
+/* Done: the upgraded settings ('upgraded') or the old ones ('old') run. After a stop, the history line keeps when it
+ * stopped, its exit code and when it ran: 'apply' after Apply in the form, 'start' when the same container started again. */
+function cs_job_done(array &$j, string $app, string $saved, string $which, int $up, string $how): void {
+  $done = $which === 'old' ? 'restored' : 'applied';
+  $file = cs_upgrade_file($app);
+  if ($done === 'applied' && is_file($file)) $j['differs'] = cs_saved_differs($saved, $file);
+  @unlink($file);
+  if (is_array($j['fail'] ?? null)) $j['history'] = ['stopped' => $j['fail']['at'] ?? null, 'exit' => $j['fail']['exit'] ?? null, 'running' => $up, 'how' => $how];
+  else unset($j['history']);
+  $j['attempt'] = $which; $j['phase'] = $done; $j['outcome'] = $done; $j['when'] = time();
+  unset($j['errorFrom'], $j['container'], $j['checked'], $j['prior'], $j['fail'], $j['unread']);
+  @unlink(cs_error_file($app));
+}
 /* All jobs for the page: names, times, paths and Docker's error text. No value. */
 function cs_jobs_state(): array {
   return cs_jobs_locked(function (array &$jobs) {
     $out = [];
     foreach ($jobs as $app => &$j) {
       cs_job_step($j, (string)$app);
-      $v = array_intersect_key($j, array_flip(['phase', 'attempt', 'backup', 'taken', 'when', 'container', 'errorFrom', 'differs', 'outcome', 'putback']));
+      $v = array_intersect_key($j, array_flip(['phase', 'attempt', 'backup', 'taken', 'when', 'container', 'errorFrom', 'differs', 'outcome', 'putback', 'history', 'unread']));
       $v['app'] = (string)$app;
+      if (($j['phase'] ?? '') === 'failed' && is_array($j['fail'] ?? null)) $v['stop'] = array_intersect_key($j['fail'], array_flip(['at', 'exit', 'oom', 'restarting']));
+      /* names of Required fields that are empty or changed against the backup; no value */
+      if (($j['phase'] ?? '') === 'failed' && ($j['attempt'] ?? '') !== 'old' && is_file((string)($j['backup'] ?? '')))
+        $v['required'] = cs_required_changes(rtrim(cs_path('templates'), '/') . '/' . basename((string)$j['file']), (string)$j['backup']);
       $v['error'] = ($j['phase'] ?? '') === 'failed' ? (string)@file_get_contents(cs_error_file((string)$app)) : '';
       $out[] = $v;
     }

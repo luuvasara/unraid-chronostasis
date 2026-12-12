@@ -1,0 +1,7 @@
+<?xml version="1.0"?>
+<Container version="2"><Name>listshelf</Name><Repository>example/listshelf:latest</Repository><Network>bridge</Network>
+<TemplateURL>https://raw.githubusercontent.com/example/templates/main/listshelf.xml</TemplateURL><Support>https://forums.unraid.net/topic/2-listshelf/</Support><Project>https://github.com/example/listshelf</Project>
+<Config Name="Config" Target="/config" Default="/mnt/user/appdata/listshelf" Mode="rw" Type="Path" Required="true" Mask="false">/mnt/user/appdata/listshelf</Config>
+<Config Name="Cache mode" Target="CACHE_MODE" Default="on|off" Mode="" Type="Variable" Required="false" Mask="false">fast</Config>
+<Config Name="Sync mode" Target="SYNC_MODE" Default="push|pull" Mode="" Type="Variable" Required="false" Mask="false">pull</Config>
+</Container>

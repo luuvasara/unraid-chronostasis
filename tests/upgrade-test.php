@@ -1,6 +1,6 @@
 <?php
 /* Offline tests of include/upgrade.php: the upgraded settings, the checks before the form, and what happens after Apply,
- * against a stand-in for docker. Made-up values only. */
+ * against a stand-in for docker. Example values only. */
 $H = dirname(__DIR__); $P = "$H/src/usr/local/emhttp/plugins/unraid-chronostasis";
 $W = "$H/tests/.work/upgrade"; exec('rm -rf ' . escapeshellarg($W)); mkdir("$W/tpl", 0777, true); mkdir("$W/fake/c", 0777, true); mkdir("$W/cfg"); mkdir("$W/run");
 foreach (['CS_TEMPLATES' => "$W/tpl", 'CS_CONFIG' => "$W/cfg", 'CS_RUN' => "$W/run", 'CS_CACHE' => "$W/cache", 'CS_DOCKER' => "$H/tests/render/fake-docker.sh", 'CS_FAKE_DOCKER' => "$W/fake", 'CS_SETTLE' => '0', 'CS_UP' => '0'] as $k => $v) putenv("$k=$v");
@@ -38,7 +38,7 @@ t(!isset($kx['FROM_ADDRESS']) && (string)$kx['FROM_EMAIL_ADDRESS'] === 'films@ex
 t((string)$cfg['LOG_FORMAT'] === 'json', 'Include it takes the template default');
 t((string)$cfg['MY_EXTRA_FLAG'] === '--fast-scan', 'your own field stays');
 t(!isset($cfg['FRESH_OPT']), 'a field you did not include stays out');
-t((string)$cfg['OLD_API_TOKEN'] === 'made-up-secret-that-must-not-show' && (string)$cfg['OLD_API_TOKEN']['Mask'] === 'true', 'a masked value survives, still masked');
+t((string)$cfg['OLD_API_TOKEN'] === 'example-secret-that-must-not-show' && (string)$cfg['OLD_API_TOKEN']['Mask'] === 'true', 'a masked value survives, still masked');
 t((string)$cfg['LOG_LEVEL'] === 'warn' && (string)$cfg['LOG_LEVEL']['Default'] === 'debug', 'your value stays, the default is the template one');
 t((string)$cfg['WORKERS'] === '4' && (string)$cfg['WORKERS']['Required'] === 'true', 'the required flag follows the template');
 t(!isset($cfg['/media']) && (string)$cfg['/mnt/media'] === '/mnt/user/Films', 'a Path the template moved stays as saved');
@@ -46,14 +46,14 @@ t(!isset($cfg['8181']) && (string)$cfg['8080'] === '18080' && strpos($b['xml'], 
 t((string)$x->Config[0]['Target'] === '/downloads' && (string)$x->Config[0] === '' && (string)$x->Config[0]['Display'] === 'always', 'a required field left empty comes first');
 t((string)$x->Name === 'filmshelf', 'the name stays');
 $dump = json_encode($b['rows']);
-t(strpos($dump, 'made-up-secret') === false, 'the rows hold no masked value');
+t(strpos($dump, 'example-secret') === false, 'the rows hold no masked value');
 t($b['rows'][0]['new'][1] === "you fill this in, in Unraid's form", 'the empty required field is the first row');
 $heads = array_column($b['rows'], 'head');
 t(in_array('You answered Yes, same field', $heads, true) && in_array('You answered Include it', $heads, true) && in_array('New, required, no default', $heads, true) && in_array('Variable renamed in the template, your value moved', $heads, true) && !in_array('Path moved', $heads, true), 'each change has its heading, and no moved Path is a change');
 $before = md5_file($saved);
 $p = cs_plan_app($a, $tpl, $answers);
 t($p !== null && !$p['blocks'] && md5_file($saved) === $before && !glob("$W/cfg/backups/*"), 'the plan writes nothing');
-t(strpos(json_encode($p), 'made-up-secret') === false, 'the plan holds no masked value');
+t(strpos(json_encode($p), 'example-secret') === false, 'the plan holds no masked value');
 t($p['backupDir'] === "$W/cfg/backups/filmshelf/", 'the plan names the backup folder');
 t(in_array('Keep the name in the form. A new name there leaves this container as it is and makes a second one.', $p['warnings'], true), 'the name warning');
 $set('filmshelf', "aaa|exited|2020-01-01T00:00:00.000Z|dockerman||bridge|0|");
@@ -80,7 +80,7 @@ $cand = cs_upgrade_file('filmshelf');
 t(is_file($cand) && (fileperms($cand) & 0777) === 0600, 'the upgraded settings are private');
 $jobs = cs_read_json(cs_jobs_file()); $bk = $jobs['filmshelf']['backup'];
 t(is_file($bk) && md5_file($bk) === $before && preg_match('~/backups/filmshelf/my-filmshelf-\d{4}-\d{2}-\d{2}-\d{4}\.xml$~', $bk) === 1, 'the backup is taken first and is identical');
-t(strpos((string)file_get_contents(cs_jobs_file()), 'made-up-secret') === false, 'the job file holds no value');
+t(strpos((string)file_get_contents(cs_jobs_file()), 'example-secret') === false, 'the job file holds no value');
 t(md5_file($saved) === $before, 'opening changes the saved template in no way');
 cs_upgrade_open($a, $tpl, $answers);
 t(count(glob("$W/cfg/backups/filmshelf/*")) === 1, 'opening again keeps the one backup');
@@ -116,7 +116,7 @@ t(cs_upgrade_cancel('filmshelf') && cs_jobs_state()[0]['phase'] === 'failed', 'c
 function cand_of(): string { return cs_upgrade_file('filmshelf'); }
 
 $fresh(); $x0 = (string)file_get_contents($saved);
-$saved2 = str_replace('<Network>bridge</Network>', '<Network>bridge</Network><ExtraParams>-e TOKEN=made-up-xp --name other --no-such-flag-cs --memory 1g</ExtraParams>', $x0);
+$saved2 = str_replace('<Network>bridge</Network>', '<Network>bridge</Network><ExtraParams>-e TOKEN=example-xp --name other --no-such-flag-cs --memory 1g</ExtraParams>', $x0);
 file_put_contents($saved, $saved2); touch($saved, time() - 100); clearstatcache();
 cs_upgrade_open($report()['apps'][0], $tpl, $answers);
 $press(); $set('filmshelf', null); touch("$W/fake/image-ok");
@@ -124,7 +124,7 @@ file_put_contents("$W/fake/create-error", "docker: unknown flag: --no-such-flag-
 $st = cs_jobs_state()[0];
 t($st['errorFrom'] === 'params' && $st['error'] === 'unknown flag: --no-such-flag-cs', 'bad parameter: the error from the recheck');
 $log = (string)file_get_contents("$W/fake/calls.log");
-t(strpos($log, 'made-up-xp') === false && strpos($log, 'TOKEN') === false && preg_match('/create --pull never --name chronostasis-recheck-[0-9a-f]{8} --no-such-flag-cs --memory 1g /', $log) === 1, 'the recheck has no -e value and only the temporary name');
+t(strpos($log, 'example-xp') === false && strpos($log, 'TOKEN') === false && preg_match('/create --pull never --name chronostasis-recheck-[0-9a-f]{8} --no-such-flag-cs --memory 1g /', $log) === 1, 'the recheck has no -e value and only the temporary name');
 t(preg_match('/rm -f chronostasis-recheck-/', $log) === 1, 'the temporary container is removed');
 t(strpos($log, ' start ') === false, 'the temporary container is never started');
 $fresh(); cs_upgrade_open($report()['apps'][0], $tpl, $answers);
@@ -144,6 +144,61 @@ t(cs_jobs_state()[0]['phase'] === 'applied', 'a slow Apply that ends well still 
 putenv('CS_SETTLE=600'); $fresh(); cs_upgrade_open($report()['apps'][0], $tpl, $answers); $press(); $set('filmshelf', null);
 t(cs_jobs_state()[0]['phase'] === 'working', 'just after Apply: working, not failed');
 putenv('CS_SETTLE=0');
+/* a container that stops after Apply: why, the log for the page only, Required fields; then it runs (a retry or a start) */
+@mkdir("$W/fake/stop"); @mkdir("$W/fake/logs");
+$iso = fn(int $t) => gmdate('Y-m-d\TH:i:s', $t) . '.123456789Z';
+$SECRET = 'example-secret-that-must-not-show';
+$fresh(); file_put_contents($saved, str_replace('Required="false" Mask="true"', 'Required="true" Mask="true"', (string)file_get_contents($saved))); touch($saved, time() - 100); clearstatcache();
+cs_upgrade_open($report()['apps'][0], $tpl, $answers);
+t(strpos((string)file_get_contents($cand), ">$SECRET<") !== false, 'a masked Required value is kept in the upgraded settings, never dropped');
+$stopAt = time() - 30;
+$press(str_replace(">$SECRET<", '><', (string)file_get_contents($cand)));
+$set('filmshelf', 'bbb|exited|' . $iso(time() - 40) . '|dockerman||bridge|1|');
+file_put_contents("$W/fake/stop/filmshelf", '1|' . $iso($stopAt) . "|false|\n");
+file_put_contents("$W/fake/logs/filmshelf.out", $iso($stopAt - 2) . " starting example app\n" . $iso($stopAt - 1) . ' ' . str_repeat('x', 500) . "\n");
+file_put_contents("$W/fake/logs/filmshelf.err", gmdate('Y-m-d\TH:i:s', $stopAt - 1) . ".5Z \e[31mERROR\e[0m example: setting OLD_API_TOKEN is empty\x07\n");
+$st = cs_jobs_state()[0];
+t($st['phase'] === 'failed' && $st['container'] === 'stopped' && ($st['stop']['exit'] ?? null) === 1 && ($st['stop']['at'] ?? null) === $stopAt && ($st['stop']['oom'] ?? null) === false, 'stopped: exit 1 and the time it stopped, from docker inspect (' . json_encode($st['stop'] ?? null) . ')');
+$rq = array_column($st['required'] ?? [], 'how', 'label');
+t(($rq['OLD_API_TOKEN'] ?? '') === 'empty' && ($rq['/downloads'] ?? '') === 'new' && count($rq) === 2, 'the masked Required field the form left empty is named, beside the new Required path left empty; no other field (' . json_encode($st['required'] ?? null) . ')');
+t(strpos(json_encode(cs_jobs_state()), $SECRET) === false && strpos((string)file_get_contents(cs_jobs_file()), $SECRET) === false, 'the masked value is in neither the page state nor the jobs file');
+$lg = cs_stop_log('filmshelf');
+t(count($lg['lines'] ?? []) === 3 && strpos($lg['lines'][0], 'starting example app') !== false && strpos($lg['lines'][2], 'ERROR example: setting OLD_API_TOKEN is empty') !== false, 'the log: both streams in time order (' . json_encode($lg) . ')');
+t(strpos(json_encode($lg), "\u001b") === false && strpos(json_encode($lg), "\u0007") === false && strpos(json_encode($lg), '[31m') === false, 'colour and control codes are gone');
+t(substr($lg['lines'][1], -6) === ' [cut]' && strlen($lg['lines'][1]) === CS_LOG_WIDTH + 6, 'a long line is cut at ' . CS_LOG_WIDTH . ' characters and says so');
+$hits = trim((string)shell_exec('grep -rl "OLD_API_TOKEN is empty" ' . escapeshellarg("$W/cfg") . ' ' . escapeshellarg("$W/run") . ' 2>&1; echo rc=$?'));
+t($hits === 'rc=1', 'the log is written to no file of the plugin (' . $hits . ')');
+t(isset(cs_stop_log('nosuchapp')['error']) && isset(cs_stop_log('../x')['error']), 'the log only of an app with an upgrade');
+file_put_contents("$W/fake/inspect-error", "Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?\n");
+$st = cs_jobs_state()[0];
+t($st['phase'] === 'failed' && strpos($st['unread'] ?? '', 'Cannot connect to the Docker daemon') === 0, 'Docker does not answer: the state is kept, and the page is told it could not be read');
+@unlink("$W/fake/inspect-error");
+t(!isset(cs_jobs_state()[0]['unread']), 'Docker answers again: no note');
+$set('filmshelf', 'bbb|restarting|' . $iso(time() - 2) . '|dockerman||bridge|1|');
+t((cs_jobs_state()[0]['stop']['restarting'] ?? null) === true && cs_jobs_state()[0]['phase'] === 'failed', 'restarting by its restart policy: still stopped, and said so');
+/* Try again opens the form; the same container is started from the Docker tab without Apply */
+$set('filmshelf', 'bbb|exited|' . $iso(time() - 40) . '|dockerman||bridge|1|');
+cs_upgrade_retry('filmshelf', 'upgraded');
+t(cs_jobs_state()[0]['phase'] === 'form', 'control: after Try again, with the container still stopped, the form stands open');
+$set('filmshelf', 'bbb|running|' . $iso(time() - 20) . '|dockerman||bridge|0|');
+$st = cs_jobs_state()[0];
+t($st['phase'] === 'applied' && ($st['history']['how'] ?? '') === 'start' && ($st['history']['exit'] ?? null) === 1 && ($st['history']['stopped'] ?? null) === $stopAt && !isset($st['stop']), 'the same container runs after a start: applied, with the history line (' . json_encode($st['history'] ?? null) . ')');
+putenv('CS_UP=600'); $fresh(); cs_upgrade_open($report()['apps'][0], $tpl, $answers); $press();
+$set('filmshelf', 'ccc|exited|' . $iso(time() - 40) . '|dockerman||bridge|137|'); file_put_contents("$W/fake/stop/filmshelf", '137|' . $iso(time() - 30) . "|true|\n");
+$st = cs_jobs_state()[0];
+t(($st['stop']['exit'] ?? null) === 137 && ($st['stop']['oom'] ?? null) === true, 'killed for memory: exit 137 and OOMKilled');
+$set('filmshelf', 'ccc|running|' . $iso(time() - 20) . '|dockerman||bridge|0|');
+t(cs_jobs_state()[0]['phase'] === 'failed', 'started again but up for less than CS_UP: not yet a success');
+putenv('CS_UP=0');
+/* Try again, Apply in the form: a new container that runs */
+$set('filmshelf', 'ccc|exited|' . $iso(time() - 40) . '|dockerman||bridge|137|');
+cs_upgrade_retry('filmshelf', 'upgraded'); $press();
+$set('filmshelf', 'ddd|running|' . $iso(time() - 20) . '|dockerman||bridge|0|');
+$st = cs_jobs_state()[0];
+t($st['phase'] === 'applied' && ($st['history']['how'] ?? '') === 'apply' && ($st['history']['exit'] ?? null) === 137, 'after a retry the new container runs: applied, history says after a retry (' . json_encode($st['history'] ?? null) . ')');
+$fresh(); cs_upgrade_open($report()['apps'][0], $tpl, $answers); $set('filmshelf', 'aaa|running|' . $iso(time() - 5) . '|dockerman||bridge|0|');
+t(cs_jobs_state()[0]['phase'] === 'form' && !isset(cs_jobs_state()[0]['history']), 'control: a restart of the old container while the form stands open is no Apply');
+@unlink("$W/fake/stop/filmshelf");
 $fresh(); cs_upgrade_open($report()['apps'][0], $tpl, $answers); file_put_contents($saved, ' changed'); touch($saved, time() + 9); clearstatcache();
 t(cs_upgrade_open($a, $tpl, $answers)['error'] !== '', 'old settings changed since the check: nothing opens');
 t(cs_split_args('--a="b c" \'d e\' f\\ g') === ['--a=b c', 'd e', 'f g'], 'extra parameters split as a shell does');
@@ -216,5 +271,124 @@ $fresh();
 /* a double-quoted $ or backtick is expanded by the shell Unraid uses, so the recheck must not run it (item 12) */
 t(cs_split_args('--label "x=$HOME"') === null && cs_split_args('--label "x=`id`"') === null, 'extra parameters: $ and a backtick inside double quotes are not run');
 t(cs_split_args('--label "x=\$HOME"') === ['--label', 'x=$HOME'] && cs_split_args("--label 'x=\$HOME'") === ['--label', 'x=$HOME'], 'extra parameters: an escaped or single-quoted $ stays literal');
+/* a Variable default with "|" is a list in Unraid's form (CreateDocker.php makeConfig): the first choice is what Apply
+   saves, ex. yes|no sets yes; other types keep the "|" as text. Fixture: listshelf in tests/fixtures/compare. */
+t(cs_first_option('Variable', 'yes|no') === 'yes' && cs_first_option('Variable', 'auto|light|dark') === 'auto' && cs_first_option('Variable', '|on|off') === '', 'a list default: the first choice, also an empty one');
+t(cs_first_option('Label', 'Host(`a`) || Host(`b`)') === 'Host(`a`) || Host(`b`)' && cs_first_option('Path', '/a|b') === '/a|b' && cs_first_option('Variable', 'plain') === 'plain', 'a "|" in a Label or Path default is text, not a list; control: a plain Variable default stays');
+t(cs_list_hint(['yes', 'no']) === 'a list: yes or no; Unraid picks the first' && cs_list_hint(['auto', 'light', 'dark']) === 'a list: auto, light or dark; Unraid picks the first' && cs_list_hint(['', 'on']) === 'a list: empty or on; Unraid picks the first', 'the list in words: two, three, an empty choice');
+$lsaved = "$W/tpl/my-listshelf.xml"; copy("$F/templates/my-listshelf.xml", $lsaved);
+$lentry = null; foreach ($feed['applist'] as $e) if ($e['Name'] === 'listshelf') $lentry = $e;
+$ltpl = cs_template_data($lentry);
+$la = cs_apply_dismissed(['apps' => [cs_app(cs_read_template($lsaved), $idx, 200)]], [])['apps'][0];
+$lall = array_merge($la['findings'], $la['others'] ?? []);
+$lf = fn($k, $l) => array_values(array_filter($lall, fn($f) => $f['kind'] === $k && $f['label'] === $l))[0] ?? null;
+t(($lf('new', 'ENABLE_HEALTHCHECK')['default'] ?? null) === 'yes|no' && ($lf('new', 'COLOR_MODE')['default'] ?? null) === 'auto|light|dark', 'the report keeps the list as the template writes it, for the page to read');
+t(($lf('default', 'CACHE_MODE')['default'] ?? null) === 'full|partial|off' && ($lf('default', 'SYNC_MODE')['default'] ?? null) === 'pull|push', 'a changed list default is a Default differs finding');
+t(($lf('new', 'ACCESS_MODE')['default'] ?? 'x') === '' && !empty($lf('new', 'ACCESS_MODE')['mask']), 'a masked list: no default in the report');
+$lops = cs_upgrade_ops($la, array_map(fn($l) => ['id' => $lf('new', $l)['id'], 'type' => 'include'], ['ENABLE_HEALTHCHECK', 'COLOR_MODE', 'ACCESS_MODE', 'example.router.rule']));
+$lb = cs_upgrade_build($lsaved, $ltpl, $lops);
+$lc = []; foreach (simplexml_load_string($lb['xml'])->Config as $c) $lc[(string)$c['Target']] = $c;
+t((string)$lc['ENABLE_HEALTHCHECK'] === 'yes' && (string)$lc['ENABLE_HEALTHCHECK']['Default'] === 'yes|no' && (string)$lc['COLOR_MODE'] === 'auto', 'Include it on a list: the first choice, the list stays the default');
+t((string)$lc['example.router.rule'] === 'Host(`a.example`) || Host(`b.example`)', 'Include it on a Label with "||": the whole default');
+t((string)$lc['ACCESS_MODE'] === 'open' && (string)$lc['ACCESS_MODE']['Mask'] === 'true', 'a masked list: the first choice, still masked');
+t((string)$lc['CACHE_MODE'] === 'fast' && (string)$lc['CACHE_MODE']['Default'] === 'full|partial|off', 'Default differs: your value stays, the list is the template one');
+$lrow = []; foreach ($lb['rows'] as $r) $lrow[$r['new'][0]] = $r['new'];
+t(($lrow['ENABLE_HEALTHCHECK'][1] ?? '') === 'yes' && ($lrow['ENABLE_HEALTHCHECK'][3] ?? '') === 'a list: yes or no; Unraid picks the first' && ($lrow['COLOR_MODE'][3] ?? '') === 'a list: auto, light or dark; Unraid picks the first', 'upgraded rows: the value set, then the choices');
+t(($lrow['ACCESS_MODE'][1] ?? '') === 'hidden' && ($lrow['ACCESS_MODE'][3] ?? 'x') === '' && strpos(json_encode($lb['rows']), 'closed') === false, 'a masked list row: hidden, no choices named');
+t(($lrow['example.router.rule'][3] ?? 'x') === '', 'a Label row: no list hint');
+$lw = implode(' ', cs_upgrade_warnings($lb['xml']));
+t(strpos($lw, 'CACHE_MODE (full)') !== false && strpos($lw, 'SYNC_MODE') === false && strpos($lw, 'ENABLE_HEALTHCHECK') === false, 'a value off the list is named with the choice the form takes; values on the list are not');
+$mw = implode(' ', cs_upgrade_warnings('<Container><Config Name="M" Target="M" Default="a|b" Type="Variable" Mask="true">zz</Config><Config Name="L" Target="L" Default="x || y" Type="Label">z</Config></Container>'));
+t(count(cs_upgrade_warnings('<Container><Config Name="M" Target="M" Default="a|b" Type="Variable" Mask="true">zz</Config><Config Name="L" Target="L" Default="x || y" Type="Label">z</Config></Container>')) === 1 && strpos($mw, 'brackets: M.') !== false, 'a masked field off its list: named without the choice; a Label with "||" is no list');
+/* a moved template (tests/fixtures/address): the same author is the same image name plus the same GitHub account or
+   support link; the upgrade then takes the current address and icon, never the image or the ExtraParams */
+$A = "$H/tests/fixtures/address"; $afeed = json_decode(file_get_contents("$A/feed.json"), true); $aidx = cs_index($afeed);
+$aentry = fn($n) => array_values(array_filter($afeed['applist'], fn($e) => $e['Name'] === $n))[0];
+$aapp = function (string $n, ?int $http) use ($A, $aidx, $W) { copy("$A/templates/my-$n.xml", "$W/tpl/my-$n.xml"); return cs_apply_dismissed(['apps' => [cs_app(cs_read_template("$W/tpl/my-$n.xml"), $aidx, $http)]], [])['apps'][0]; };
+$addr = fn($a) => array_values(array_filter($a['findings'], fn($f) => $f['kind'] === 'address'))[0] ?? null;
+$mb = $aapp('mirrorbox', 200); $mf = $addr($mb);
+t($mf && $mf['key'] === 'other' && $mf['author'] === 'same' && $mf['owner'] === 'example' && $mf['answers'] === true && empty($mf['check']), 'moved by the same author, old address answers: an other difference');
+t($mf['evidence'] === ['same image name, example/mirrorbox', 'same GitHub account, example', 'same support link'], 'the evidence in words');
+t(strpos($mf['why'], 'example moved this template') !== false && strpos($mf['why'], 'still answers') !== false && strpos($mf['why'], 'not affected') !== false, 'the diagnosis says moved, still answers, app not affected');
+t(cs_app(cs_read_template("$W/tpl/my-mirrorbox.xml"), $aidx, null)['findings'][0]['answers'] === false, 'not checked: no claim that the old address answers');
+$mv = $addr($aapp('movedpad', 404));
+t($mv['key'] === 'dead' && $mv['author'] === 'same' && strpos($mv['why'], 'gone (404)') !== false && strpos($mv['why'], 'example moved this template') !== false, 'old address gone (404), same author: a move');
+$op = $addr($aapp('otherpad', 200));
+t($op['author'] === 'other' && $op['differs'] === ['another GitHub account: newuser (yours: olduser)'] && strpos($op['why'], 'another GitHub account') !== false, 'another GitHub account: named, not a move');
+$gp = $addr($aapp('gonepad', 404));
+t($gp['key'] === 'dead' && $gp['feed'] === '' && !isset($gp['author']) && strpos($gp['why'], 'lists no template') !== false, 'gone and no template listed');
+/* a moderator comment that names a setting is checked against old settings */
+$PRIV = 'This template is set up to run as Privileged. This gives the container full access to the server (example data).';
+$ms = fn(array $t, string $txt = '', string $ov = '') => cs_moderation_setting($txt ?: $PRIV, $t + ['extra' => '', 'privileged' => false, 'network' => 'bridge'], ['Overview' => $ov]);
+t($ms(['privileged' => true], '', 'An example app. It needs to run privileged to read the disks directly. More text.') === ['setting' => 'Privileged', 'yours' => true, 'tplWhy' => 'It needs to run privileged to read the disks directly.'], 'Privileged field on: applies, with the template description\'s own sentence');
+t($ms(['extra' => '--cpus=2 --privileged'])['yours'] === true && $ms([])['yours'] === false && $ms([])['tplWhy'] === '', '--privileged in Extra Parameters counts; neither: does not apply, no reason invented');
+t($ms(['network' => 'host'], 'This container uses host network (example data).')['setting'] === 'Host network' && $ms(['network' => 'host'], 'This container uses host network.')['yours'] === true
+  && $ms(['extra' => '--net=host'], 'Runs in host network.')['yours'] === true && $ms([], 'Runs in host network.')['yours'] === false, 'host network: the Network field or --net=host');
+t($ms([], 'Please read the support thread before installing.') === [], 'a comment with no setting: quoted only');
+$mp = array_values(array_filter($aapp('modpad', 200)['findings'], fn($f) => $f['kind'] === 'moderation'))[0];
+$qp = array_values(array_filter($aapp('quietpad', 200)['findings'], fn($f) => $f['kind'] === 'moderation'))[0];
+t($mp['yours'] === true && strpos($mp['why'], 'Your settings run this container with Privileged, so the note applies to it. The template\'s description says: "It needs to run privileged') !== false && strpos($mp['why'], '"Attention:"') !== false, 'the card text: applies, quoted, where the Apps tab shows it');
+t($qp['yours'] === false && strpos($qp['why'], 'does not apply to your container') !== false, 'not Privileged: the note does not apply');
+/* the copyable report text names both addresses for a moved template, with the code and the evidence */
+$rt = fn(string $n, ?int $h) => cs_share_text(['apps' => [$aapp($n, $h)]], [], [], '2026.12.12a', '7.3.6');
+$tm = $rt('movedpad', 404);
+t(strpos($tm, '- Template address: in use https://raw.githubusercontent.com/example/unraid-templates/main/movedpad.xml (answers 404), current https://raw.githubusercontent.com/example/') !== false
+  && strpos($tm, '(Community Applications lists it; the same author moved the file: same image name, example/movedpad') !== false && strpos($tm, 'answers 404') !== false, 'report, dead + same author: in use (answers 404), current, moved by the same author with the evidence');
+t(strpos($rt('movedpad', 410), 'movedpad.xml (answers 410), current') !== false, 'report: a 410 is named as 410');
+$tb = $rt('mirrorbox', 200);
+t(preg_match('~- Template address: in use https://raw\.githubusercontent\.com/example/docker-templates/master/example/mirrorbox\.xml \(still answers\), current https://raw\.githubusercontent\.com/example/templates/main/mirrorbox\.xml \(Community Applications lists it; moved by the same author: same image name, example/mirrorbox; same GitHub account, example; same support link\)~', $tb) === 1, 'report, moved and the old one answers: both addresses, the same wording');
+t(strpos($rt('otherpad', 200), 'not the same author: another GitHub account: newuser (yours: olduser)') !== false, 'report, another account: named');
+$tg = $rt('gonepad', 404);
+t(strpos($tg, 'gonepad.xml (answers 404), no current address listed') !== false, 'report, gone with no template listed: the address in use and no current one');
+$nu = $aapp('movedpad', 404); foreach ($nu['findings'] as &$nf) if ($nf['kind'] === 'address') { unset($nf['author'], $nf['owner']); $nf['evidence'] = []; } unset($nf);
+$tn = cs_share_text(['apps' => [$nu]], [], [], '2026.12.12a', '7.3.6');
+t(preg_match('~in use https://\S+movedpad\.xml \(answers 404\), current https://\S+ \(Community Applications lists it; the file moved\)~', $tn) === 1, 'report, dead with no author evidence (the Nutify case): in use with its code, current, the file moved');
+t(strpos(cs_share_text(['apps' => [$aapp('movedpad', 404)]], [], [], '2026.12.12a', '7.3.6'), 'the one in use answers 404') === false, 'control: the old wording, without the address in use, is gone');
+t(cs_url_owner('https://raw.githubusercontent.com/Binhex/templates/main/x.xml') === 'binhex' && cs_url_owner('https://example.com/a/b.xml') === '', 'GitHub account of a raw address; none elsewhere');
+t(cs_repo_registry('binhex/arch-urbackup') === '' && cs_repo_registry('docker.io/binhex/x') === '' && cs_repo_registry('ghcr.io/binhex/x') === 'ghcr.io' && cs_repo_registry('nginx') === '' && cs_repo_registry('localhost:5000/x') === 'localhost:5000', 'registry of an image name, Docker Hub as ""');
+$mops = cs_upgrade_ops($mb, [['id' => array_values(array_filter($mb['findings'], fn($f) => $f['label'] === 'ENABLE_STARTUP_SCRIPTS'))[0]['id'], 'type' => 'include']]);
+$mtpl = cs_template_data($aentry('mirrorbox'));
+$mbuild = cs_upgrade_build("$W/tpl/my-mirrorbox.xml", $mtpl, $mops); $mx = simplexml_load_string($mbuild['xml']);
+t($mops['address'] === true && (string)$mx->TemplateURL === 'https://raw.githubusercontent.com/example/templates/main/mirrorbox.xml' && (string)$mx->Icon === 'https://raw.githubusercontent.com/example/templates/main/images/mirrorbox-icon.png', 'upgrade of a moved template: the current address and icon');
+t((string)$mx->Repository === 'example/mirrorbox' && (string)$mx->ExtraParams === '--restart=always --cpus=2', 'the image and the Extra Parameters stay as saved');
+t(in_array('Template address: the one Community Applications lists now', array_column($mbuild['rows'], 'head'), true), 'the address change is a row on the Upgrade page');
+$opa = $aapp('otherpad', 200); $opf = $addr($opa);
+t(cs_upgrade_ops($opa, [])['address'] === true, 'another GitHub account: an upgrade takes the current address too (the page names the account)');
+t(cs_upgrade_ops($opa, [['id' => $opf['id'], 'type' => 'keep']])['address'] === false, 'Keep the old address: the upgrade leaves it');
+t(cs_plan_app($opa, cs_template_data($aentry('otherpad')), []) === null, 'no answers: no upgrade');
+$opp = cs_plan_app($opa, cs_template_data($aentry('otherpad')), [['id' => $opf['id'], 'type' => 'address']]);
+t($opp !== null && array_column($opp['rows'], 'head') === ['Template address: the one Community Applications lists now'], 'Use the current address is an upgrade on its own');
+t(cs_plan_app($opa, cs_template_data($aentry('otherpad')), [['id' => $opf['id'], 'type' => 'address'], ['id' => $opf['id'], 'type' => 'keep']]) === null, 'keep wins over use: no upgrade');
+/* Extra Parameters: options, the findings, the value for the page and the upgrade */
+$pl = cs_param_list("--restart=always -e TZ=UTC --log-opt max-size=50m --init -m 2g --cpus 2");
+t(array_column($pl, 'key') === ['--restart', '--env TZ', '--log-opt max-size', '--init', '--memory', '--cpus'] && $pl[5]['words'] === ['--cpus', '2'], 'Extra Parameters as options: aliases, repeatable options by their key, flags');
+t(cs_param_list('--restart=always; rm -rf /x') === null && cs_param_list('--label "a b"')[0]['words'] === ['--label', 'a b'], 'shell use: not compared; quotes: one word');
+t(cs_shell_word('a b') === "'a b'" && cs_shell_word("it's") === "'it'\\''s'" && cs_shell_word('--restart=always') === '--restart=always', 'words for the shell');
+$pf = array_values(array_filter($mb['findings'], fn($f) => $f['kind'] === 'param'));
+t(count($pf) === 1 && $pf[0]['key'] === 'param:--restart' && $pf[0]['template'] === '--restart=unless-stopped' && $pf[0]['had'] === true && empty($pf[0]['check']), 'one Extra Parameters finding: --restart, an other difference');
+t(strpos(json_encode($mb), 'always') === false && strpos(json_encode($mb), 'cpus') === false, 'old settings\' words are not in the report');
+t(cs_param_findings('--restart=unless-stopped --cpus=2', '--restart=unless-stopped') === [] && cs_param_findings('', '')  === [], 'the same option, or an option only you have: no finding');
+t(cs_param_findings('', '--restart=unless-stopped')[0]['had'] === false, 'an option old settings lack: had is false');
+t(strpos(cs_diagnosis($mb, $pf[0] + ['check' => false]), 'Upgrade keeps yours unless you answer') !== false, 'the why says upgrade keeps yours');
+require_once "$P/include/value.php";
+$rep2 = ['apps' => [$mb]];
+t(cs_field_value($rep2, 'mirrorbox', 'param:--restart', "$W/tpl") === ['state' => 'value', 'value' => '--restart=always'], 'the page can read your words for that option');
+t(cs_field_value($rep2, 'mirrorbox', 'param:--cpus', "$W/tpl") === null, 'and only for an option the report lists');
+$pop = cs_upgrade_ops($mb, [['id' => $pf[0]['id'], 'type' => 'param']]);
+$pb = cs_upgrade_build("$W/tpl/my-mirrorbox.xml", $mtpl, $pop); $px = simplexml_load_string($pb['xml']);
+t((string)$px->ExtraParams === '--restart=unless-stopped --cpus=2' && (string)$px->Repository === 'example/mirrorbox', 'Use the template\'s: --restart replaced, --cpus stays, the image stays');
+t(in_array('Extra Parameters: you answered Use the template\'s for --restart', array_column($pb['rows'], 'head'), true) && (string)$px->TemplateURL === 'https://raw.githubusercontent.com/example/templates/main/mirrorbox.xml', 'a row for it, and the upgrade takes the current address with it');
+t((string)simplexml_load_string(cs_upgrade_build("$W/tpl/my-mirrorbox.xml", $mtpl, cs_upgrade_ops($mb, []) + ['params' => []])['xml'])->ExtraParams === '--restart=always --cpus=2', 'no answer: your Extra Parameters stay');
+file_put_contents("$W/tpl/my-quoted.xml", str_replace('--restart=always --cpus=2', '--restart=always --label "a b"', file_get_contents("$W/tpl/my-mirrorbox.xml")));
+$qb = cs_upgrade_build("$W/tpl/my-quoted.xml", $mtpl, $pop);
+t((string)simplexml_load_string($qb['xml'])->ExtraParams === '--restart=always --label "a b"' && strpos($qb['notes'][0] ?? '', 'change --restart in the form by hand') !== false, 'quoted Extra Parameters stay as written, with a note');
+$imf = array_values(array_filter($mb['findings'], fn($f) => $f['kind'] === 'image'))[0];
+$ib = cs_upgrade_build("$W/tpl/my-mirrorbox.xml", $mtpl, cs_upgrade_ops($mb, [['id' => $imf['id'], 'type' => 'image']]));
+t((string)simplexml_load_string($ib['xml'])->Repository === 'ghcr.io/example/mirrorbox' && $ib['rows'][0]['head'] === 'Image: you answered Use the template\'s image', 'Use the template\'s image: Repository changes, with a row');
+t(cs_plan_app($mb, $mtpl, [['id' => $imf['id'], 'type' => 'image']]) !== null && cs_plan_app($mb, $mtpl, [['id' => $imf['id'], 'type' => 'keep']]) === null, 'the image answer alone is an upgrade; keep is not');
+$fx = cs_upgrade_build("$W/tpl/my-mirrorbox.xml", ['url' => 'https://raw.githubusercontent.com/example/templates/main/mirrorbox.xml'] + $mtpl, ['address' => true, 'includes' => [], 'renames' => [], 'heads' => []] + $mops);
+t((string)simplexml_load_string($fx['xml'])->TemplateURL === 'https://raw.githubusercontent.com/example/docker-templates/master/example/mirrorbox.xml' && !$fx['rows'], 'with no field answered there is no upgrade, so the address stays too');
+file_put_contents("$W/tpl/my-false.xml", str_replace('https://raw.githubusercontent.com/example/docker-templates/master/example/mirrorbox.xml', 'false', file_get_contents("$A/templates/my-mirrorbox.xml")));
+t((string)simplexml_load_string(cs_upgrade_build("$W/tpl/my-false.xml", $mtpl, $mops)['xml'])->TemplateURL === 'false', 'an address set to "false" stays');
 echo "$n tests, " . ($fail ? 'FAILED' : 'all passed') . "\n";
 exit($fail);

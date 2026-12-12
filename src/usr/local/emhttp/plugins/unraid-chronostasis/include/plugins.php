@@ -38,6 +38,33 @@ const CC_CHECKS = [
 
 function cc_h($s): string { return htmlspecialchars((string)$s, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); }
 
+/* The anchor of a finding, for links between findings ("Related findings"). */
+function cc_anchor(string $key): string { return 'cc-f-' . substr(md5($key), 0, 12); }
+
+/* A fact as HTML: every short name the check gave a full path for (a perl module under auto/, a package name and its
+ * record, a file name in a listing) gets that path as its tooltip: the title for the mouse, and for the keyboard and
+ * touch a focusable name whose tooltip (role=tooltip, WAI-ARIA APG tooltip pattern) shows while it has focus and is
+ * its description for screen readers. Escape hides it (plugins.js). Everything else is escaped text. */
+function cc_fact_html(string $text, array $paths, int &$n): string {
+  $paths = array_filter($paths, fn($v, $k) => is_string($v) && $v !== '' && $v[0] === '/' && (string)$k !== '', ARRAY_FILTER_USE_BOTH);
+  if (!$paths) return cc_h($text);
+  $keys = array_map('strval', array_keys($paths));
+  usort($keys, fn($a, $b) => strlen($b) <=> strlen($a));
+  // a whole name only: not a piece of a longer path or name (ASN.so is not the end of /x/ASN.so or of ASN.so.1)
+  $rx = '~(?<![\w./-])(' . implode('|', array_map(fn($k) => preg_quote($k, '~'), $keys)) . ')(?![\w/-]|\.\w)~u';
+  $parts = preg_split($rx, $text, -1, PREG_SPLIT_DELIM_CAPTURE);
+  if ($parts === false) return cc_h($text);
+  $out = '';
+  foreach ($parts as $i => $p) {
+    if ($i % 2 === 0) { $out .= cc_h($p); continue; }
+    $full = (string)$paths[$p];
+    $id = 'cc-p-' . (++$n);
+    $out .= '<span class="cc-pathref" tabindex="0" title="' . cc_h($full) . '" aria-describedby="' . $id . '">' . cc_h($p) . '</span>'
+      . '<span class="cc-pathtip" id="' . $id . '" role="tooltip">' . cc_h($full) . '</span>';
+  }
+  return $out;
+}
+
 /* The last report, or null. */
 function cc_report(): ?array {
   $r = cs_read_json(cs_path('cache') . '/plugins.json');
@@ -76,6 +103,9 @@ function cc_render(?array $r, array $state, string $kbNow, ?int $now = null): st
   ob_start();
   $count = $r ? array_count_values(array_map(fn($f) => (string)($f['severity'] ?? ''), $r['findings'])) : [];
   $due = $r ? array_flip(array_map('strval', $r['kbDue'] ?? [])) : [];
+  $byKey = [];
+  if ($r) foreach ($r['findings'] as $f) if (is_array($f) && isset($f['key'])) $byKey[(string)$f['key']] = $f;
+  $pathN = 0;
   ?>
 <div class="cs cc" id="cc-root" data-base="/plugins/unraid-chronostasis">
   <p>Looks for plugins that get in each other's way, or in Unraid's: a command one plugin brings and others use, two
@@ -138,11 +168,11 @@ function cc_render(?array $r, array $state, string $kbNow, ?int $now = null): st
 <?php endif; ?>
 <?php foreach ($r['findings'] as $i => $f):
   $s = isset(CC_SEV[$f['severity'] ?? '']) ? $f['severity'] : 'info'; ?>
-  <details class="cc-item cc-sev-<?=$s?>"<?=$i === 0 ? ' open' : ''?>>
+  <details class="cc-item cc-sev-<?=$s?>" id="<?=cc_anchor((string)($f['key'] ?? ''))?>"<?=$i === 0 ? ' open' : ''?>>
     <summary>
       <span class="cc-sev"><?=cc_h(CC_SEV[$s][0])?></span>
       <span class="cc-title"><?=cc_h($f['title'] ?? '')?></span>
-      <span class="cs-tag"><?=cc_h(CC_CLASS[$f['class'] ?? ''] ?? ($f['class'] ?? ''))?></span>
+      <span class="cs-tag"><?=cc_h(CC_CLASS[$f['class'] ?? ''] ?? 'Other')?></span>
 <?php if (($f['fcp'] ?? '') === 'flags' && empty($f['fcpMissing'])): ?>
       <span class="cs-tag" title="Fix Common Problems reports this too; here you get why, what to do and what depends on it">also in Fix Common Problems</span>
 <?php endif; ?>
@@ -155,7 +185,12 @@ function cc_render(?array $r, array $state, string $kbNow, ?int $now = null): st
     </summary>
     <div class="cc-in">
       <h3>What was found</h3>
-      <ul><?php foreach (($f['facts'] ?? []) as $x): ?><li><?=cc_h(cs_fact($x, $now))?></li><?php endforeach; ?></ul>
+      <ul><?php foreach (array_values($f['facts'] ?? []) as $j => $x): ?><li><?=cc_fact_html(cs_fact($x, $now), (array)($f['paths'][$j] ?? []), $pathN)?></li><?php endforeach; ?></ul>
+<?php $rel = array_values(array_filter(array_map('strval', (array)($f['related'] ?? [])), fn($k) => isset($byKey[$k]) && $k !== ($f['key'] ?? ''))); ?>
+<?php if ($rel): ?>
+      <h3>Related findings</h3>
+      <ul class="cc-rel"><?php foreach ($rel as $k): $g = $byKey[$k]; ?><li><a class="cc-jump" href="#<?=cc_anchor($k)?>"><?=cc_h($g['title'] ?? $k)?></a> <span class="cs-muted">(<?=cc_h(CC_CLASS[$g['class'] ?? ''] ?? 'Other')?>, <?=cc_h(CC_SEV[$g['severity'] ?? ''][0] ?? 'For reference')?>)</span></li><?php endforeach; ?></ul>
+<?php endif; ?>
 <?php if (!empty($f['why'])): ?>
       <h3>Why it matters</h3>
       <p><?=cc_h($f['why'])?></p>
@@ -219,7 +254,8 @@ function cc_share_text(?array $r, string $plugin, string $unraid): string {
   foreach ($r['findings'] as $f) {
     $s = CC_SEV[$f['severity'] ?? ''][0] ?? 'For reference';
     $kb = preg_match('/^[a-z0-9.\-]{1,60}$/', (string)($f['kb'] ?? '')) ? (string)$f['kb'] : '';
-    $L[] = "- $s: " . $safeKey((string)($f['shareKey'] ?? '(hidden)')) . ($kb !== '' ? " (knowledge base $kb)" : ' (' . (preg_match('/^[a-z]{1,20}$/', (string)($f['class'] ?? '')) ? $f['class'] : '?') . ')');
+    // a finding without an entry of its own is named by the tag the page shows (Shared command), not the class key
+    $L[] = "- $s: " . $safeKey((string)($f['shareKey'] ?? '(hidden)')) . ($kb !== '' ? " (knowledge base $kb)" : ' (' . (CC_CLASS[$f['class'] ?? ''] ?? 'Other') . ')');
   }
   foreach (($r['fcpPointers'] ?? []) as $x)
     if (is_array($x) && preg_match('/^[A-Za-z_][A-Za-z0-9_]{0,60}$/', (string)($x['check'] ?? ''))) $L[] = '- checked by Fix Common Problems: ' . $x['check'];

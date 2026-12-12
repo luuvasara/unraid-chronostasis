@@ -1,0 +1,5 @@
+<?xml version="1.0"?>
+<Container version="2"><Name>gonepad</Name><Repository>example/gonepad</Repository><Network>bridge</Network>
+<TemplateURL>https://raw.githubusercontent.com/example/unraid-templates/main/gonepad.xml</TemplateURL>
+<Config Name="Data" Target="/data" Default="" Mode="rw" Type="Path" Required="false" Mask="false">/mnt/user/appdata/gonepad</Config>
+</Container>

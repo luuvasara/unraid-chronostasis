@@ -109,3 +109,53 @@ function cs_age(string $iso, int $now): string {
   $a = max(0, $now - $t);
   return $a < 5400 ? intdiv($a + 30, 60) . ' min' : ($a < 172800 ? intdiv($a + 1800, 3600) . ' h' : intdiv($a + 43200, 86400) . ' days');
 }
+/* ExtraParams as the shell would split them, or null when they use the shell for more than that. */
+function cs_split_args(string $s): ?array {
+  $out = []; $cur = ''; $in = false; $q = '';
+  for ($i = 0, $n = strlen($s); $i < $n; $i++) {
+    $ch = $s[$i];
+    if ($q !== '') {
+      if ($ch === $q) $q = '';
+      elseif ($ch === '\\' && $q === '"' && $i + 1 < $n) $cur .= $s[++$i];
+      // inside double quotes the shell still expands $ and `: Unraid runs the parameters through one, this check does not
+      elseif ($q === '"' && ($ch === '$' || $ch === '`')) return null;
+      else $cur .= $ch;
+    } elseif ($ch === '\'' || $ch === '"') { $q = $ch; $in = true; }
+    elseif ($ch === '\\' && $i + 1 < $n) { $cur .= $s[++$i]; $in = true; }
+    elseif (ctype_space($ch)) { if ($in) { $out[] = $cur; $cur = ''; $in = false; } }
+    elseif (strpos(';|&$`<>()', $ch) !== false) return null;
+    else { $cur .= $ch; $in = true; }
+  }
+  if ($q !== '') return null;
+  if ($in) $out[] = $cur;
+  return $out;
+}
+/* Extra Parameters as options, in order: key, the value (null for a flag) and the words as written. The key is the long
+ * name; an option that can come more than once (-e, -v, --log-opt, ...) is keyed by its name and the part of the value
+ * before "=" or ":", ex. "--log-opt max-size". A word that is not an option stays, under the key "". null: the parameters
+ * use the shell for more than words (cs_split_args), so they are not compared. */
+const CS_PARAM_ALIAS = ['-e' => '--env', '-l' => '--label', '-v' => '--volume', '-m' => '--memory', '-h' => '--hostname', '-p' => '--publish',
+  '-u' => '--user', '-w' => '--workdir', '--net' => '--network'];
+const CS_PARAM_FLAGS = ['--privileged', '--init', '--rm', '-t', '-i', '-d', '-it', '-ti', '--tty', '--interactive', '--detach', '--read-only',
+  '--no-healthcheck', '--oom-kill-disable', '--publish-all', '-P'];
+const CS_PARAM_MULTI = ['--env', '--label', '--volume', '--publish', '--device', '--mount', '--add-host', '--cap-add', '--cap-drop', '--sysctl',
+  '--ulimit', '--tmpfs', '--security-opt', '--log-opt', '--dns', '--dns-search', '--dns-option', '--expose', '--group-add', '--link',
+  '--env-file', '--label-file', '--device-cgroup-rule', '--storage-opt', '--attach', '--volumes-from'];
+function cs_param_list(string $s): ?array {
+  $w = cs_split_args($s);
+  if ($w === null) return null;
+  $out = [];
+  for ($i = 0, $n = count($w); $i < $n; $i++) {
+    $a = $w[$i];
+    if ($a === '' || $a[0] !== '-' || $a === '-' || $a === '--') { $out[] = ['key' => '', 'value' => null, 'words' => [$a]]; continue; }
+    $eq = strpos($a, '=');
+    if ($eq !== false && strncmp($a, '--', 2) === 0) { $name = substr($a, 0, $eq); $val = substr($a, $eq + 1); $words = [$a]; }
+    elseif (in_array($a, CS_PARAM_FLAGS, true) || $i + 1 >= $n || ($w[$i + 1] !== '' && $w[$i + 1][0] === '-')) { $name = $a; $val = null; $words = [$a]; }
+    else { $name = $a; $val = $w[++$i]; $words = [$a, $val]; }
+    $name = CS_PARAM_ALIAS[$name] ?? $name;
+    $out[] = ['key' => in_array($name, CS_PARAM_MULTI, true) && $val !== null ? $name . ' ' . preg_split('/[=:]/', $val, 2)[0] : $name, 'value' => $val, 'words' => $words];
+  }
+  return $out;
+}
+/* One word for the shell: as it is when it is plain, else in single quotes. */
+function cs_shell_word(string $w): string { return $w !== '' && preg_match('~^[A-Za-z0-9_./:=,@%+\-]+$~', $w) ? $w : "'" . str_replace("'", "'\\''", $w) . "'"; }

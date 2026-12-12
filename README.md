@@ -36,13 +36,14 @@ Counted as something to check:
 
 - A required field with no default that old settings do not have
 - A variable the template renamed: same name, new target
-- A different image, or a saved template address that is gone or not the one Community Applications lists
-- Community Applications moderator comments, deprecated and blacklisted apps
+- A different image
+- Community Applications moderator comments, deprecated and blacklisted apps. A note about Privileged or host network says whether your settings use it
 
 Everything else stays collapsed under Other differences for each app:
 
 - Other fields new in the template, and fields only in old settings
-- Fields whose required flag or default differs
+- Fields whose required flag or default differs. The card shows the old default next to the template's, and your value apart, which an upgrade keeps
+- A saved template address that is gone or not the one Community Applications lists. Unraid keeps the address with the settings but runs nothing from it, so the app is not affected
 
 A path, port or device that keeps its name and type in the template but sits at another target is not an update: the target is a location you may have chosen, and your setting keeps working as it is. Chronostasis leaves it alone and mentions it in one line, for reference, such as "Template now maps Media to /movies (yours: /Unite/Media); your setting is kept."
 
@@ -58,7 +59,15 @@ Each field shows old settings above and the template below, with your value carr
 - A new field in the template: do you want to include it?
 - A new field that looks like one in old settings: are they a match? This is a guess, and you can pick another field to compare.
 
-A different image or a template address that has moved is never changed here. The maintainer may have changed too much for a plugin to judge, so these screens say why and what you can do: find out why it changed, stay where you are, or treat it as a reinstall.
+A template default with `|` in it, ex. `yes|no`, is a list: Unraid's form shows a Variable like that as a list of the choices and sets the first one when the value is not one of them. So the page shows the value that will be set, then the choices: "yes (a list: yes or no; Unraid picks the first)", and Include it writes yes. If your value is not one of the choices, the page says that the form would show the first one instead.
+
+When the same author moved a template (the same image name, and the same GitHub account or support link), the page says so and names that evidence, whether the old address still answers or is gone. The differences are with the template at the current address, and an upgrade takes that address and its icon; "Use the current address" is an upgrade on its own. Where the GitHub account or the image differs, the page names the difference.
+
+An image under the same name on two registries, ex. Docker Hub and ghcr.io, is named with both registries and a link to each page. Upgrade keeps your image unless you answer "Use the template's image".
+
+Extra Parameters are compared option by option, ex. `--restart=always` in old settings against `--restart=unless-stopped` in the template. For each option the template sets otherwise you answer "Use the template's" or "Keep mine"; your other options stay.
+
+A different image, a template address or an Extra Parameters option changes only when you answer for it, and only in the upgraded settings, which you review in Unraid's form before Apply. Where the template now comes from another GitHub account or names another image, the page names that difference first.
 
 ## Finish: upgrade or report
 
@@ -71,6 +80,8 @@ Your answers stay in this browser if you reload the page, and the walk continues
 You see old settings above and upgraded settings below, and what the form would change on its own. Review in Unraid's form saves old settings to the flash drive first, then opens the form filled in, so nothing has to be typed or copied. Check it and press Apply. Backups are kept until you delete them.
 
 If Apply fails, Unraid will already have removed the container. That is how Unraid has implemented Apply. Come back to the page: the error is shown if it can be found, and you can try again with the upgraded settings or go back to the old settings. Both open Unraid's form. Your app's folders on the server are not touched.
+
+If the container starts and then stops, the page shows its exit code in plain words, when it stopped, and Required fields that are empty now or differ from old settings. The last 40 lines of its log open on request: they are shown on the page only and never saved. A button opens Unraid's own log window, the same as Logs on the Docker tab. Once the container runs, after a retry or a start from the Docker tab, the page says so, with when it stopped and when it ran.
 
 Unraid does not keep every error. To find it, Chronostasis can check the image again and create a temporary container with only the image and the extra parameters. That container never starts and is removed at once.
 

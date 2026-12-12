@@ -1,0 +1,140 @@
+{
+ "last_updated": "2026-12-12",
+ "applist": [
+  {
+   "Name": "mirrorbox",
+   "Repo": "Example's Repository",
+   "Repository": "ghcr.io/example/mirrorbox",
+   "Registry": "https://github.com/example/mirrorbox/pkgs/container/mirrorbox",
+   "TemplateURL": "https://raw.githubusercontent.com/example/templates/main/mirrorbox.xml",
+   "Support": "https://forums.unraid.net/topic/3-mirrorbox/",
+   "Project": "https://example.org/mirrorbox",
+   "Overview": "Mirrorbox is an example backup server for example data. [b]It keeps[/b] file and image copies<br>and restores them quickly.",
+   "Config": [
+    {
+     "@attributes": {
+      "Name": "Config",
+      "Target": "/config",
+      "Default": "/mnt/user/appdata/mirrorbox",
+      "Mode": "rw",
+      "Type": "Path",
+      "Required": "true",
+      "Mask": "false"
+     }
+    },
+    {
+     "@attributes": {
+      "Name": "Startup scripts",
+      "Target": "ENABLE_STARTUP_SCRIPTS",
+      "Default": "no|yes",
+      "Mode": "",
+      "Type": "Variable",
+      "Required": "false",
+      "Mask": "false"
+     }
+    },
+    {
+     "@attributes": {
+      "Name": "Startup scripts mode",
+      "Target": "STARTUP_SCRIPTS_MODE",
+      "Default": "wait|parallel",
+      "Mode": "",
+      "Type": "Variable",
+      "Required": "false",
+      "Mask": "false"
+     }
+    }
+   ],
+   "Icon": "https://raw.githubusercontent.com/example/templates/main/images/mirrorbox-icon.png",
+   "ExtraParams": "--restart=unless-stopped"
+  },
+  {
+   "Name": "movedpad",
+   "Repo": "Other Example's Repository",
+   "Repository": "example/movedpad:amd64-latest",
+   "TemplateURL": "https://raw.githubusercontent.com/example/unraid-templates/main/templates/movedpad.xml",
+   "Support": "https://forums.unraid.net/topic/4-movedpad/",
+   "Overview": "Movedpad is an example web page for an example UPS.",
+   "Config": [
+    {
+     "@attributes": {
+      "Name": "Data",
+      "Target": "/data",
+      "Default": "",
+      "Mode": "rw",
+      "Type": "Path",
+      "Required": "false",
+      "Mask": "false"
+     }
+    }
+   ]
+  },
+  {
+   "Name": "otherpad",
+   "Repo": "Newuser's Repository",
+   "Repository": "example/otherpad",
+   "TemplateURL": "https://raw.githubusercontent.com/newuser/templates/main/otherpad.xml",
+   "Support": "https://forums.unraid.net/topic/6-otherpad-new/",
+   "Overview": "Otherpad is an example note app.",
+   "Config": [
+    {
+     "@attributes": {
+      "Name": "Data",
+      "Target": "/data",
+      "Default": "",
+      "Mode": "rw",
+      "Type": "Path",
+      "Required": "false",
+      "Mask": "false"
+     }
+    }
+   ]
+  },
+  {
+   "Name": "modpad",
+   "Repo": "Example's Repository",
+   "Repository": "example/modpad",
+   "TemplateURL": "https://raw.githubusercontent.com/example/templates/main/modpad.xml",
+   "Support": "https://forums.unraid.net/topic/7-modpad/",
+   "Overview": "Modpad is an example disk benchmark for example data. It needs to run privileged to read the disks directly.",
+   "Privileged": "true",
+   "ModeratorComment": "This template is set up to run as Privileged. This gives the container full access to the server (example data).",
+   "Config": [
+    {
+     "@attributes": {
+      "Name": "Data",
+      "Target": "/data",
+      "Default": "",
+      "Mode": "rw",
+      "Type": "Path",
+      "Required": "false",
+      "Mask": "false"
+     }
+    }
+   ]
+  },
+  {
+   "Name": "quietpad",
+   "Repo": "Example's Repository",
+   "Repository": "example/quietpad",
+   "TemplateURL": "https://raw.githubusercontent.com/example/templates/main/quietpad.xml",
+   "Support": "https://forums.unraid.net/topic/7-quietpad/",
+   "Overview": "Quietpad is an example disk benchmark for example data.",
+   "Privileged": "true",
+   "ModeratorComment": "This template is set up to run as Privileged. This gives the container full access to the server (example data).",
+   "Config": [
+    {
+     "@attributes": {
+      "Name": "Data",
+      "Target": "/data",
+      "Default": "",
+      "Mode": "rw",
+      "Type": "Path",
+      "Required": "false",
+      "Mask": "false"
+     }
+    }
+   ]
+  }
+ ]
+}

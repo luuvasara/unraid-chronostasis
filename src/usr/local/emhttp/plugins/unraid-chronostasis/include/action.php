@@ -59,9 +59,11 @@ if ($a === 'share') {
   $report = cs_apply_dismissed(cs_read_json(cs_path('cache') . '/report.json'), cs_read_json(cs_path('config') . '/dismissed.json'));
   cs_out(200, ['ok' => true, 'text' => cs_share_text($report, array_filter(explode(',', $ids)), $maps, cs_plugin_version(), cs_unraid_version(), array_filter(explode(',', $asks)))]);
 }
-if (in_array($a, ['plan', 'open', 'jobs', 'retry', 'cancel', 'putback'], true)) {
+if (in_array($a, ['plan', 'open', 'jobs', 'retry', 'cancel', 'putback', 'stoplog'], true)) {
   require_once __DIR__ . '/detect.php';
   require_once __DIR__ . '/upgrade.php';
+  /* the log goes to the page and nowhere else */
+  if ($a === 'stoplog') { $r = cs_stop_log(is_string($_POST['app'] ?? null) ? $_POST['app'] : ''); cs_out(isset($r['error']) ? 409 : 200, ['ok' => !isset($r['error'])] + $r); }
   if ($a === 'jobs') { $js = cs_jobs_state(); $by = []; foreach ($js as $j) $by[$j['app']] = $j; cs_out(200, ['ok' => true, 'jobs' => $js, 'gone' => cs_gone_backups($by)]); }
   $app = is_string($_POST['app'] ?? null) ? $_POST['app'] : '';
   $confirmed = ($_POST['confirmed'] ?? '') === '1';

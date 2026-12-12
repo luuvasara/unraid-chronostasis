@@ -1,5 +1,5 @@
 #!/bin/bash
-# compare-serve.sh - the page with made-up fixtures, black on :18811 and white on :18812, for looking at the comparison.
+# compare-serve.sh - the page with example data, black on :18811 and white on :18812, for looking at the comparison.
 set -uo pipefail
 HERE=$(cd "$(dirname "$0")/../.." && pwd); W=$HERE/tests/.work/compare; rm -rf "$W"; mkdir -p "$W"
 "$HERE/tests/render/fetch-webgui.sh" >/dev/null

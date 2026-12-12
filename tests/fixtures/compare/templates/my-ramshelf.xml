@@ -1,0 +1,9 @@
+<?xml version="1.0"?>
+<Container version="2"><Name>ramshelf</Name><Repository>example/ramshelf:latest</Repository><Network>bridge</Network>
+<TemplateURL>https://raw.githubusercontent.com/example/templates/main/ramshelf.xml</TemplateURL><Support>https://forums.unraid.net/topic/3-ramshelf/</Support><Project>https://github.com/example/ramshelf</Project>
+<Config Name="Storage" Target="/storage" Default="/mnt/user/appdata/ramshelf" Mode="rw" Type="Path" Required="true" Mask="false">/mnt/user/appdata/ramshelf</Config>
+<Config Name="RAM size" Target="RAM_SIZE" Default="2048M" Mode="" Type="Variable" Required="false" Mask="false">2048M</Config>
+<Config Name="CPU cores" Target="CPU_CORES" Default="1" Mode="" Type="Variable" Required="false" Mask="false">2</Config>
+<Config Name="Disk size" Target="DISK_SIZE" Default="16G" Mode="" Type="Variable" Required="false" Mask="false">64G</Config>
+<Config Name="Display" Target="DISPLAY" Default="none" Mode="" Type="Variable" Required="false" Mask="false">web</Config>
+</Container>

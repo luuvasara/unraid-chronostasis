@@ -1,4 +1,4 @@
-// compare-shots.js <out dir>: every screen of the comparison on Unraid's stylesheets, black, white and narrow, with made-up
+// compare-shots.js <out dir>: every screen of the comparison on Unraid's stylesheets, black, white and narrow, with example
 // fixtures and a stand-in for docker, plus axe on each. Start compare-serve.sh first. usage: node compare-shots.js /path/out (PLAYWRIGHT and AXE_JS name the modules if they are not installed here)
 const { chromium } = require(process.env.PLAYWRIGHT || 'playwright');
 const fs = require('fs'), { execSync } = require('child_process');

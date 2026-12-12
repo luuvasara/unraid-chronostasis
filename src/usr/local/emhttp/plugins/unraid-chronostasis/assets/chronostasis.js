@@ -11,11 +11,12 @@
   var last = null, open = {}, openOthers = {}, timer = null;
   var walk = document.getElementById('cs-walk'), walkBtn = document.getElementById('cs-walkstart'), otherBtn = document.getElementById('cs-walkother');
   var pos = -1, walkOthers = false, picked = {}, mappings = [], chosen = {}, previewRun = 0, walkList = [], answers = {}, rejected = {}, away = {}, showPair = {}, seenRenames = {}, doneHere = {}, gone = [], resumed = false, restored = false;
-  var jobsEl = document.getElementById('cs-jobs'), jobs = {}, planApps = [], jobTimer = null, polling = false, endView = 'hub', endPos = 0;
+  var jobsEl = document.getElementById('cs-jobs'), jobs = {}, planApps = [], jobTimer = null, polling = false, pollFails = 0, pollNote = '', logOpen = {}, endView = 'hub', endPos = 0;
 
   /* what pressing a control does, keyed by its label; the unit test checks that every button label is here */
   var APPLY_ONLY = ' Nothing changes until you press Apply in Unraid\'s form.';
   var TIPS = {
+    'Open its log in Unraid\'s log window': 'The same window as Logs in the app\'s menu on the Docker tab.',
     'Previous difference': 'Back to the previous difference. Your answers are kept.',
     'Next difference': 'On to the next difference. You can skip one without answering.',
     'Finish': 'Goes to your two next steps: upgrade with your answers, or report what you added. Nothing changes here, and you can come back.',
@@ -31,6 +32,12 @@
     'Include it': 'Adds this key to the upgraded settings.' + APPLY_ONLY,
     'Leave it out': 'Keeps this key out of the upgraded settings and stops asking. Press again to undo.',
     'Leave it as it is': 'Keeps this key as it is and stops asking. Press again to undo.',
+    'Use the current address': 'Puts the address Community Applications lists, and its icon, in the upgraded settings.' + APPLY_ONLY,
+    'Keep the old address': 'Leaves the address in your settings as it is and stops asking. Press again to undo.',
+    'Use the template\'s image': 'Puts the template\'s image in Repository of the upgraded settings. Apply pulls it.' + APPLY_ONLY,
+    'Keep my image': 'Keeps the image in your settings and stops asking. Press again to undo.',
+    'Use the template\'s': 'Puts the template\'s words for this option in Extra Parameters of the upgraded settings; your other options stay.' + APPLY_ONLY,
+    'Keep mine': 'Keeps this option as it is in your settings and stops asking. Press again to undo.',
     'Keep the old variable as it is': 'Upgrade leaves the old variable and its value as they are and stops asking. The app may not read it under that name. Press again to undo.',
     'Move my value to the new name': 'Upgrade gives your value to the variable under its new name, with the template\'s description and default. This is also what happens if you do not answer.',
     'Yes, same field': 'Treats them as one field: your value goes under the template\'s key in the upgraded settings.' + APPLY_ONLY,
@@ -81,27 +88,131 @@
 
   var kinds = {
     new: 'New in the template', yours: 'Only in old settings', required: 'Required changed', default: 'Default differs',
-    renamed: 'Variable with a new target', image: 'Image differs', address: 'Template address', moderation: 'Community Applications'
+    renamed: 'Variable with a new target', image: 'Image differs', address: 'Template address', param: 'Extra Parameters', moderation: 'Community Applications'
+  };
+  /* What each tag on an app's line means. The same words are in the app's details, so they are not only for a mouse. */
+  var TAG_TIPS = {
+    'required, no default': 'Required fields of the current template that have no default and are not in your settings: Apply needs a value.',
+    'new target': 'A variable the template now names otherwise; your value is under the old name.',
+    image: 'Your settings and the template name different images.',
+    address: 'The template address in your settings is not the one Community Applications lists now.',
+    moderation: 'Notes from Community Applications about this app: a moderator comment, deprecated or blacklisted.',
+    other: 'Differences that need nothing from you, ex. a new optional field or another default.',
+    'auto-updated': 'CA Auto Update Applications updates this image on a schedule and recreates the container from your settings, which stay as they are.',
+    same: 'Your settings and the current template have the same fields.',
+    'backup kept': 'Old settings from before an upgrade are saved; the app\'s details link them.',
+    'several templates': 'Several templates in Community Applications use this image, and nothing tells them apart, so none is compared.',
+    'no template found': 'No template in Community Applications uses this image.'
+  };
+  /* How the container was matched to its template in Community Applications (include/detect.php cs_match). */
+  var MATCH_TIPS = {
+    address: 'Matched by address: the template address in your settings is one Community Applications lists.',
+    image: 'Matched by image: no template has your template address, and one template uses the same image, registry included.',
+    'image on another registry': 'Matched by image on another registry: one template uses the same image name on another registry, ex. Docker Hub and ghcr.io.',
+    'not found': 'Not matched: no template in Community Applications has your address or your image.',
+    'several templates': 'Not matched: several templates use this image and nothing tells them apart.'
+  };
+  /* Community Applications shows a moderator comment in the app's info window on the Apps tab, under "Attention:"
+     (community.applications skins/Narrow/skin.php displayPopup), and marks the app's card with a comment icon. */
+  var GROUP_TIPS = {
+    moderation: 'A note Community Applications keeps for this app in its feed (ModeratorComment, or deprecated or blacklisted). The Apps tab shows it under "Attention:" when you open the app\'s info. It is here because it concerns an app you run.'
   };
   function kindName(f) { return f.kind === 'new' && f.warn ? 'Required, no default' : kinds[f.kind]; }
-  var addressText = {
-    dead: 'The template address in use no longer answers (404).',
-    other: 'The template address in use is not the current one Community Applications lists.',
-    missing: 'This template has no address.'
-  };
+  /* Unraid's form (CreateDocker.php, makeConfig) shows a Variable whose default holds "|" as a list of the parts, ex.
+     yes|no, and selects the value when it is one of them, else the first: the first part is what Apply saves. Other types
+     keep the "|" as text. include/upgrade.php has the same rule and words (cs_list_choices, cs_list_hint). */
+  function listChoices(f) { return f.type === 'Variable' && f.default && f.default.indexOf('|') >= 0 ? f.default.split('|') : null; }
+  function choiceWord(v) { return v === '' ? 'empty' : v; }
+  function listHint(c) {
+    var w = c.map(choiceWord), last = w.pop();
+    return 'a list: ' + (w.length ? w.join(', ') + ' or ' : '') + last + '; Unraid picks the first';
+  }
+  /* "2048M" and "2G": both a number with a K, M, G or T unit (an optional B or iB) give the same amount, counted in 1024s.
+     Anything else, ex. "2048" with no unit or "half", is never called the same. */
+  function sizeBytes(v) {
+    var m = /^\s*(\d+(?:\.\d+)?)\s*([KMGT])(?:I?B)?\s*$/.exec(String(v).toUpperCase());
+    return m ? parseFloat(m[1]) * Math.pow(1024, 'KMGT'.indexOf(m[2]) + 1) : null;
+  }
+  function sameSize(a, b) { var x = sizeBytes(a), y = sizeBytes(b); return x !== null && x === y && a !== b; }
+  function defaultText(f) { var c = listChoices(f); return c ? choiceWord(c[0]) + ' (' + listHint(c) + ')' : f.default; }
+  /* The template address only says where the template came from: Unraid keeps it with the settings but runs nothing
+     from it (webgui DockerClient.php updateUserTemplate() returns at once, and the form hides the field). */
+  var ADDRESS_ANSWER = 'Use the current address is an upgrade on its own: the upgraded settings take the current address and icon, and you review them in Unraid\'s form. Keep the old address leaves it.';
+  var ADDRESS_RUNS = 'Unraid keeps this address with the settings but runs nothing from it, so the app is not affected.';
+  var ADDRESS_UPGRADE = 'An upgrade of this app puts the current address and icon in the upgraded settings.';
+  var IMAGE_UPGRADE = 'Upgrade keeps your image unless you answer Use the template\'s image.';
+  function goneCode(f) { return 'gone (' + (f.http || 404) + ')'; }
+  function addressKey(f) { return f.key === 'dead' && !f.feed ? 'gone' : f.key; }
+  /* include/detect.php cs_move_evidence(): the same image name and the same GitHub account or support link */
+  function movedBy(f) { return f.author === 'same' ? (f.owner || 'The author') : ''; }
+  function addressText(f) {
+    var by = movedBy(f), k = addressKey(f);
+    if (k === 'gone') return 'The file at the address in your settings is ' + goneCode(f) + ', and Community Applications lists no template for this image.';
+    if (k === 'missing') return 'Old settings have no template address.';
+    if (k === 'dead') return by ? by + ' moved this template: the file at the address in your settings is ' + goneCode(f) + '.' : 'The file at the address in your settings is ' + goneCode(f) + '.';
+    return by ? by + ' moved this template to a new address' + (f.answers ? '; the old one still answers, but Community Applications lists the new one.' : '.') : 'Community Applications lists this template at another address.';
+  }
+  function addressFacts(f) {
+    return (f.evidence && f.evidence.length && f.author === 'same' ? 'Same author: ' + f.evidence.join('; ') + '.' : '')
+      + (f.differs && f.differs.length ? 'Not the same: ' + f.differs.join('; ') + '.' : '');
+  }
+  /* Docker Hub when the image name has no registry in front, else the registry's host */
+  function registryOf(img) {
+    var p = String(img || '').toLowerCase().split('/'), h = p[0];
+    if (p.length < 2 || (h.indexOf('.') < 0 && h.indexOf(':') < 0 && h !== 'localhost')) return '';
+    return ['docker.io', 'index.docker.io', 'registry.hub.docker.com', 'registry-1.docker.io'].indexOf(h) >= 0 ? '' : h;
+  }
+  function registryName(img) { return registryOf(img) || 'Docker Hub'; }
+  /* the name without registry, tag or digest, as detect.php cs_repo_base() compares them */
+  function imagePath(img) {
+    var r = String(img || '').toLowerCase().trim().replace(/@.*$/, '').replace(/:[^\/]+$/, '');
+    var h = registryOf(r);
+    if (h || /^(docker\.io|index\.docker\.io|registry\.hub\.docker\.com|registry-1\.docker\.io)\//.test(r)) r = r.slice(r.indexOf('/') + 1);
+    return r.replace(/^library\//, '');
+  }
+  /* the image's page on its registry, '' when there is no known page. Checked 2026-12-12: hub.docker.com/r/<name> and
+     quay.io/repository/<name> answer 200; ghcr.io/<name> sends a browser to the GitHub package page (303). */
+  function registryPage(img, given) {
+    if (safeUrl(given)) return given;
+    var h = registryOf(img), n = imagePath(img);
+    if (!h) return n.indexOf('/') < 0 ? 'https://hub.docker.com/_/' + n : 'https://hub.docker.com/r/' + n;
+    if (h === 'ghcr.io') return 'https://ghcr.io/' + n;
+    if (h === 'quay.io') return 'https://quay.io/repository/' + n;
+    return '';
+  }
+  var HUB_LIMITS = 'https://docs.docker.com/docker-hub/usage/pulls/';
   function findingText(f) {
-    if (f.kind === 'address') return addressText[f.key] || f.key;
+    if (f.kind === 'address') return addressText(f);
     if (f.kind === 'image') {
       var g = imageGuide(f);
-      return 'Old settings: ' + f.saved + '. Template: ' + f.label + (g === 'imageSavedGone' ? ' (yours can\'t be pulled any more)' : g === 'imageTemplateGone' ? ' (the template\'s can\'t be pulled any more)' : '');
+      return 'Old settings: ' + f.saved + ' (' + registryName(f.saved) + '). Template: ' + f.label + ' (' + registryName(f.label) + ')'
+        + (g === 'imageSavedGone' ? ', yours can\'t be pulled any more' : g === 'imageTemplateGone' ? ', the template\'s can\'t be pulled any more' : '');
     }
     if (f.kind === 'moderation') return f.label + ': ' + f.text;
+    if (f.kind === 'param') return 'The template sets ' + f.template + (f.had ? '; old settings set ' + f.label + ' otherwise' : '; old settings do not set ' + f.label);
     if (f.kind === 'renamed') return 'Variable ' + f.from + ' in old settings, ' + f.label + ' in the template (' + f.name + ')';
     var t = f.type ? f.type + ' ' + f.label : f.label;
     if (f.kind === 'new' && f.required) t += ' (required)';
     if (f.kind === 'required') t += f.required ? ': now required' : ': no longer required';
-    if ((f.kind === 'default' || f.kind === 'new' || f.defaultChanged) && f.default) t += ', template default ' + f.default;
+    if ((f.kind === 'default' || f.kind === 'new' || f.defaultChanged) && f.default) t += ', template default ' + defaultText(f);
     return t;
+  }
+  /* both addresses: yours as text, the current one as a link, then what it means for the app and for an upgrade */
+  function addressLine(li, f) {
+    li.appendChild(el('span', '', ' In your settings: ' + (f.saved || 'none') + '.'));
+    if (f.feed) { li.appendChild(el('span', '', ' Community Applications lists it now at: ')); li.appendChild(link(f.feed, f.feed)); li.appendChild(el('span', '', '.')); }
+    var facts = addressFacts(f);
+    li.appendChild(el('span', '', (facts ? ' ' + facts : '') + ' ' + ADDRESS_RUNS + (f.feed ? ' ' + ADDRESS_UPGRADE : '') + ' '));
+  }
+  /* both images with a link to their registry pages, and what an upgrade does with them */
+  function imageLine(li, f, a) {
+    li.textContent = '';
+    [['Old settings: ', f.saved, ''], ['. Template: ', f.label, a.feedRegistry]].forEach(function (x) {
+      li.appendChild(el('span', '', x[0] + x[1] + ' on ')); li.appendChild(link(registryPage(x[1], x[2]), registryName(x[1])));
+    });
+    var g = imageGuide(f);
+    li.appendChild(el('span', '', (g === 'imageSavedGone' ? '; yours can\'t be pulled any more' : g === 'imageTemplateGone' ? '; the template\'s can\'t be pulled any more' : '')
+      + '. ' + (g === 'imageRegistry' ? 'Same image name on two registries. ' : '') + IMAGE_UPGRADE + ' '));
   }
   function countOf(a, k) { return a.findings.filter(function (f) { return f.check && f.kind === k; }).length; }
   function others(a) { return a.findings.filter(function (f) { return !f.check; }); }
@@ -109,36 +220,64 @@
   var NOT_A_FAULT = 'A difference is only a difference: old settings may be the newer ones, and many have no effect on the app.';
   var LOOK = 'Open the current template and the template in use below, and read the support thread, to find out why it changed.';
   var STAY = 'If you stay with what you have, the app keeps running as it is. Press Dismiss to stop seeing this.';
-  var REINSTALL = 'To move to the current template, treat it as a reinstall: remove the container, install the app from the Apps tab and carry your settings over yourself. Removing a container does not remove its appdata folder.';
+  /* Upgrade opens Unraid's form with the upgraded settings, after a backup: Apply there recreates the container under its
+     name. Unraid's form keeps no copy of the template address: it neither fetches from it nor rewrites values from it. */
+  function IMAGE_SWITCH(f) { return 'Use the template\'s image puts ' + f.label + ' in Repository of the upgraded settings. Apply in Unraid\'s form pulls it and recreates the container with your other settings; its appdata stays.'; }
+  var IMAGE_SWITCH_GONE = 'Answer Use the template\'s image: the upgraded settings use it, and Apply in Unraid\'s form recreates the container with it; its appdata stays.';
   var GUIDE = {
-    other: ['The maintainer may have changed too much for this plugin to judge, so it does not upgrade this. A move can mean another author, image or way of storing data.', [LOOK, STAY, REINSTALL]],
-    dead: ['The template address in use no longer answers. This plugin cannot tell why, so it has nothing to upgrade from.', ['Read the support thread, or look for the app in the Apps tab, to find out where it went.', STAY, REINSTALL]],
-    missing: ['The template in use has no address, so this plugin cannot follow it. The app runs without one.', [STAY, 'A reinstall from the Apps tab gives it an address: remove the container, install the app and carry your settings over yourself. Removing a container does not remove its appdata folder.']],
-    image: ['Old settings and the template use different images. It can be the same app at a new registry, or too big a change by the maintainer for this plugin to judge, so it does not change the image.', [LOOK, 'If it is the same app at a new registry, you can change Repository yourself: Docker tab, Edit, then Apply.', STAY, REINSTALL]],
-    imageSavedGone: ['Your image can\'t be pulled any more: its registry refuses it, as a registry does for an image that was removed or made private. The template\'s image can be pulled, so the template\'s image replaces it. Until you change it, Unraid cannot update this app, and a reinstall of the old image fails.',
-      ['Change Repository yourself: Docker tab, click the app, Edit, put the template\'s image in Repository (ex. ghcr.io/vdsm/virtual-dsm:latest), then Apply. The container is recreated with your settings; its appdata stays.', LOOK]],
+    other: function (f) { return addressGuide(f); },
+    dead: function (f) { return addressGuide(f); },
+    gone: function (f) { return ['The file at the address in your settings is ' + goneCode(f) + ', and Community Applications lists no template for this image, so there is no current template to compare with or upgrade to. ' + ADDRESS_RUNS, ['Read the support thread, or look for the app in the Apps tab, to find out where it went.', STAY]]; },
+    missing: ['The template in use has no address. The differences here are with the template Community Applications lists for this image. ' + ADDRESS_RUNS, [ADDRESS_UPGRADE, STAY]],
+    image: function (f) {
+      return ['Old settings and the template name different images: ' + f.saved + ' and ' + f.label + '. ' + IMAGE_UPGRADE,
+        [LOOK, IMAGE_SWITCH(f), STAY]];
+    },
+    imageRegistry: function (f) {
+      var hub = !registryOf(f.saved) && registryOf(f.label), d = [];
+      if (hub) {
+        d.push(document.createTextNode('One reason to change: Docker Hub allows 100 pulls in 6 hours per IP address without an account ('));
+        d.push(link(HUB_LIMITS, 'Docker\'s documentation')); d.push(document.createTextNode('). An update check does not count as a pull.'));
+      }
+      return ['Old settings and the template name the same image, ' + imagePath(f.label) + ', on two registries: ' + registryName(f.saved) + ' in old settings, ' + registryName(f.label) + ' in the template. ' + IMAGE_UPGRADE,
+        ['Keep yours: Leave it as it is, or Dismiss, stops this showing until the template changes again.', IMAGE_SWITCH(f)].concat(hub ? [d] : [])];
+    },
+    imageSavedGone: ['Your image can\'t be pulled any more: its registry refuses it, as a registry does for an image that was removed or made private. The template\'s image can be pulled, so the template\'s image replaces it. Until you change it, Unraid cannot update this app, and Apply with the old image fails.',
+      [IMAGE_SWITCH_GONE, LOOK]],
     imageTemplateGone: ['The template\'s image can\'t be pulled any more: its registry refuses it, as a registry does for an image that was removed or made private. Your image can be pulled, so your setting is the working one. The template needs an update from its author.',
       ['Keep your setting. Press Dismiss to stop seeing this until the template changes again.', 'You can tell the template\'s author: the support link below goes to the app\'s support thread or issues.']]
   };
+  /* the template at the current address: the differences on this page are with it, and an upgrade takes its address and
+     icon. Where the GitHub account or the image differ, that is named: the upgraded settings then follow that template. */
+  function addressGuide(f) {
+    var facts = addressFacts(f), cmpWith = ' The differences on this page are with the template at the current address.';
+    var items = [ADDRESS_ANSWER, STAY];
+    if (f.author === 'other') items = [ADDRESS_ANSWER + ' The upgraded settings then follow that template, from another GitHub account. ' + IMAGE_UPGRADE, LOOK, STAY];
+    return [addressText(f) + (facts ? ' ' + facts : '') + cmpWith + ' ' + ADDRESS_RUNS, items];
+  }
   /* which guide fits an image difference: a side that can't be pulled settles it, when the other side can */
   function imageGuide(f) {
     if (f.savedState === 'unavailable' && f.templateState === 'ok') return 'imageSavedGone';
     if (f.templateState === 'unavailable' && f.savedState === 'ok') return 'imageTemplateGone';
-    return 'image';
+    return imagePath(f.saved) === imagePath(f.label) ? 'imageRegistry' : 'image';
   }
   var STATE_WORD = { ok: 'can be pulled', unavailable: 'can\'t be pulled (the registry refuses it)', unknown: 'not checked (no clear answer from the registry)' };
   function pullNote(f) {
     return 'Asked the registries anonymously, as docker pull does: old settings ' + (STATE_WORD[f.savedState] || STATE_WORD.unknown) + '; template ' + (STATE_WORD[f.templateState] || STATE_WORD.unknown) + '.';
   }
-  function guide(key) {
+  /* an item is a text, or a list of nodes (text with a link) */
+  function guide(key, f) {
     var g = GUIDE[key], d = el('div', 'cs-guide');
+    if (typeof g === 'function') g = g(f);
     if (!g) return d;
     d.appendChild(el('p', '', g[0])); d.appendChild(el('h4', '', 'What you can do'));
-    var ul = el('ul'); g[1].forEach(function (t) { ul.appendChild(el('li', '', t)); }); d.appendChild(ul);
+    var ul = el('ul');
+    g[1].forEach(function (t) { var li = el('li', '', typeof t === 'string' ? t : null); if (typeof t !== 'string') t.forEach(function (n) { li.appendChild(n); }); ul.appendChild(li); });
+    d.appendChild(ul);
     return d;
   }
-  var CHOICE_CHECK = 'Start here. These can need something from you: a required field with no default that old settings do not have, a variable the template renamed, or a change of image, template address or moderation note.';
-  var CHOICE_OTHER = 'Go through these when you want old settings to match the template: new optional fields, fields only you have, and changed defaults.';
+  var CHOICE_CHECK = 'Start here. These can need something from you: a required field with no default that old settings do not have, a variable the template renamed, or a change of image or moderation note.';
+  var CHOICE_OTHER = 'Go through these when you want old settings to match the template: new optional fields, fields only you have, changed defaults, template addresses and Extra Parameters.';
   var AUTO_NOTE = 'CA Auto Update Applications updates this image on a schedule and recreates the container from old settings, which stay as they are. A setting renamed by the app could arrive with nobody watching.';
 
   function pinNote(tag) { return 'This app stays on ' + tag + '. The comparison is with the current template, which may describe a newer version: Chronostasis has no template for ' + tag + ' itself.'; }
@@ -148,19 +287,21 @@
     head.setAttribute('aria-expanded', open[a.name] ? 'true' : 'false');
     head.appendChild(el('span', 'cs-name', a.name));
     var tags = el('span', 'cs-tags');
-    if (a.autoUpdated) tags.appendChild(el('span', 'cs-tag cs-strong', 'auto-updated'));
+    function plain(label, cls, tip) { var t = el('span', 'cs-tag' + (cls ? ' ' + cls : ''), label); t.title = tip; tags.appendChild(t); }
+    if (a.autoUpdated) plain('auto-updated', 'cs-strong', TAG_TIPS['auto-updated']);
     var job = jobs[a.name];
-    if (a.pinned) tags.appendChild(el('span', 'cs-tag', 'stays on ' + a.pinned));
-    function tag(n, label, cls) { if (n) tags.appendChild(el('span', 'cs-tag ' + (cls || ''), n + ' ' + label)); }
+    if (a.pinned) plain('stays on ' + a.pinned, '', 'Old settings name the tag ' + a.pinned + ', so the app stays on that version; the template describes the current one.');
+    function tag(n, label, cls) { if (n) { var t = el('span', 'cs-tag ' + (cls || ''), n + ' ' + label); t.title = TAG_TIPS[label] || ''; tags.appendChild(t); } }
     tag(countOf(a, 'new'), 'required, no default', 'cs-strong'); tag(countOf(a, 'renamed'), 'new target', 'cs-strong');
     tag(countOf(a, 'image'), 'image', 'cs-strong'); tag(countOf(a, 'address'), 'address');
     tag(countOf(a, 'moderation'), 'moderation', 'cs-strong');
     tag(others(a).length, 'other', 'cs-other');
-    if (a.confidence === 'none') tags.appendChild(el('span', 'cs-tag', a.how === 'several templates' ? 'several templates' : 'no template found'));
-    if (!a.findings.length && a.confidence !== 'none') tags.appendChild(el('span', 'cs-tag cs-same', 'same'));
-    if (job && (job.phase === 'applied' || job.phase === 'restored')) tags.appendChild(el('span', 'cs-tag', 'backup kept'));
+    if (a.confidence === 'none') plain(a.how === 'several templates' ? 'several templates' : 'no template found', '', TAG_TIPS[a.how === 'several templates' ? 'several templates' : 'no template found']);
+    if (!a.findings.length && a.confidence !== 'none') plain('same', 'cs-same', TAG_TIPS.same);
+    if (job && (job.phase === 'applied' || job.phase === 'restored')) plain('backup kept', '', TAG_TIPS['backup kept']);
     head.appendChild(tags);
-    head.appendChild(el('span', 'cs-match cs-conf-' + a.confidence, a.confidence === 'none' ? 'not matched' : 'matched by ' + a.how));
+    var m = el('span', 'cs-match cs-conf-' + a.confidence, a.confidence === 'none' ? 'not matched' : 'matched by ' + a.how); m.title = MATCH_TIPS[a.how] || MATCH_TIPS['not found']; head.appendChild(m);
+    head.title = 'Shows or hides the differences of this app. ' + m.title;
     box.appendChild(head);
     if (open[a.name]) box.appendChild(detail(a));
     head.addEventListener('click', function () { open[a.name] = !open[a.name]; draw(); });
@@ -171,7 +312,13 @@
     if (jobs[a.name]) rowJob(d, jobs[a.name]);
     var meta = el('p', 'cs-meta');
     meta.appendChild(el('span', '', a.repository));
-    if (a.source) meta.appendChild(el('span', '', ' · template from ' + a.source));
+    if (a.feedName) {
+      meta.appendChild(el('span', '', ' · template '));
+      var tn = safeUrl(a.feedUrl) ? link(a.feedUrl, a.feedName) : el('span', '', a.feedName);
+      if (a.overview) { tn.title = a.overview; tn.className = 'cs-tip'; }
+      meta.appendChild(tn);
+    }
+    if (a.source) meta.appendChild(el('span', '', (a.feedName ? ' from ' : ' · template from ') + a.source));
     if (a.support) { meta.appendChild(el('span', '', ' · ')); meta.appendChild(link(a.support, 'Support')); }
     if (a.project) { meta.appendChild(el('span', '', ' · ')); meta.appendChild(link(a.project, 'Project')); }
     d.appendChild(meta);
@@ -182,16 +329,19 @@
         ? a.candidates + ' templates use this image and nothing tells them apart, so this app is not compared.'
         : 'No template for this image was found in Community Applications.'));
     }
-    if (a.confidence === 'low') d.appendChild(el('p', '', 'Matched by the image name on another registry: check that this is the same app.'));
+    if (a.confidence === 'low') d.appendChild(el('p', '', 'Matched by the image name: old settings and the template name the same image, ' + imagePath(a.repository) + ', on two registries, ' + registryName(a.repository) + ' and ' + registryName(a.feedImage) + '.'));
     function section(parent, items) {
       Object.keys(kinds).forEach(function (k) {
         var fs = items.filter(function (f) { return f.kind === k; });
         if (!fs.length) return;
-        parent.appendChild(el('h4', '', kindName(fs[0]) + ' (' + fs.length + ')'));
+        var h4 = el('h4', '', kindName(fs[0]) + ' (' + fs.length + ')');
+        if (GROUP_TIPS[k]) { h4.title = GROUP_TIPS[k]; parent.appendChild(h4); parent.appendChild(el('p', 'cs-muted', GROUP_TIPS[k])); } else parent.appendChild(h4);
         var ul = el('ul');
         fs.forEach(function (f) {
           var li = el('li', '', findingText(f));
-          if (f.kind === 'address' && f.feed) { li.appendChild(el('span', '', ' ')); li.appendChild(link(f.feed, 'Current address')); }
+          if (f.kind === 'address') addressLine(li, f);
+          if (f.kind === 'image') imageLine(li, f, a);
+          if (f.kind === 'moderation' && f.setting) li.appendChild(el('div', 'cs-muted', f.yours ? 'Your settings run it with ' + f.setting + ', so this note applies to your container.' + (f.tplWhy ? ' The template\'s description says: "' + f.tplWhy + '"' : ' The template\'s description does not say why.') : 'Your settings do not use ' + f.setting + ', so this note does not apply to your container.'));
           var b = el('button', 'cs-mini', 'Dismiss'); b.type = 'button';
           b.addEventListener('click', function () { post({ action: 'dismiss', id: f.id, fp: f.fp }).then(load); });
           li.appendChild(b); ul.appendChild(li);
@@ -293,8 +443,10 @@
   var ANSWERS = {
     own: { text: 'It\'s my own', dismiss: true }, report: { text: 'Report it' },
     include: { text: 'Include it' }, leave: { text: 'Leave it out', dismiss: true }, keep: { text: 'Leave it as it is', dismiss: true },
-    same: { text: 'Yes, same field' }, renamed: { text: 'Move my value to the new name' }, dismissed: { text: 'Dismissed', dismiss: true }
+    same: { text: 'Yes, same field' }, renamed: { text: 'Move my value to the new name' }, dismissed: { text: 'Dismissed', dismiss: true },
+    address: { text: 'Use the current address' }, image: { text: 'Use the template\'s image' }, param: { text: 'Use the template\'s' }
   };
+  var KEEP_WORDS = { address: 'Keep the old address', image: 'Keep my image', param: 'Keep mine' };
   function walkItems() { return walkList.filter(function (it) { return !away[it.f.id]; }); }
   function rejectKey(x, y) { return x.id < y.id ? x.id + '|' + y.id : y.id + '|' + x.id; }
   function cmpHead(type) {
@@ -313,7 +465,8 @@
     c.appendChild(document.createTextNode(text.slice(text.length - b)));
     return c;
   }
-  /* rows: [side, key, value, value is a note rather than a value]. Two rows: your copy above, the template below. */
+  /* rows: [side, key, value, value is a note rather than a value, hint after the value]. Two rows: your copy above, the
+     template below. */
   function cmp(box, head, rows) {
     var g = el('div', 'cs-cmp');
     g.appendChild(el('span', 'cs-cmp-head cs-cmp-corner', ''));
@@ -322,7 +475,9 @@
       var o = rows[1 - i], real = !r[3] && !o[3];
       g.appendChild(el('span', 'cs-pv-side', r[0]));
       g.appendChild(marked('cs-pv-key', r[1], r[1] && o[1] ? o[1] : null));
-      g.appendChild(marked('cs-pv-value' + (r[3] ? ' cs-pv-note' : ''), r[2], real ? o[2] : null));
+      var v = marked('cs-pv-value' + (r[3] ? ' cs-pv-note' : ''), r[2], real ? o[2] : null);
+      if (r[4]) v.appendChild(el('span', 'cs-muted', ' (' + r[4] + ')'));
+      g.appendChild(v);
     });
     box.appendChild(g);
   }
@@ -332,27 +487,55 @@
     var saved = f.kind === 'renamed' ? { type: f.type, label: f.from, key: f.fromKey } : f.kind === 'new' ? p : f;
     var tpl = f.kind === 'yours' ? p : f;
     var hidden = !!(f.mask || (p && p.mask));
-    function paint(text) {
+    var choices = hidden || !tpl ? null : listChoices(tpl);
+    /* raw: the value in old settings, or null when it is not known or not to be shown */
+    function paint(text, raw) {
       box.textContent = '';
       if (question) box.appendChild(el('p', 'cs-question', question));
       var was = '', now = '';
       if (f.kind === 'required') { was = f.required ? ' (not required)' : ' (required)'; now = f.required ? ' (required)' : ' (not required)'; }
-      var one = saved || tpl, top, below;
+      var one = saved || tpl, top, below, head = cmpHead(one.type);
       var note = text === 'hidden' || text === '...' || text === 'could not be read';
-      if (saved) top = ['Old settings', saved.label, text + was, note]; else top = ['Old settings', '', 'not in old settings', true];
-      if (!tpl) below = ['Template', '', 'not in the template', true];
+      /* a Default differs card compares the two defaults, not your value: that one is on its own line below */
+      var defs = (f.kind === 'default' || f.defaultChanged) && saved && tpl && !hidden;
+      if (defs) {
+        var known = typeof f.savedDefault === 'string';
+        top = ['Old settings', saved.label, (known ? (f.savedDefault === '' ? 'empty' : defaultText({ type: f.type, default: f.savedDefault })) : 'not known, run a check again') + was, !known || f.savedDefault === ''];
+        below = ['Template', tpl.label, (f.default ? defaultText(f) : 'empty') + now, !f.default];
+        head = [head[0], head[1] === 'Value' ? 'Default' : 'Default ' + head[1].toLowerCase()];
+      } else if (saved) top = ['Old settings', saved.label, text + was, note]; else top = ['Old settings', '', 'not in old settings', true];
+      if (defs) { /* set above */ }
+      else if (!tpl) below = ['Template', '', 'not in the template', true];
       else if (saved) below = ['Template', tpl.label, text + now, note];
+      else if (choices) below = ['Template', tpl.label, choiceWord(choices[0]), false, listHint(choices)];
       else below = ['Template', tpl.label, f.mask ? 'hidden' : f.default || (f.required ? 'you fill this in' : 'empty'), f.mask || !f.default];
-      cmp(box, cmpHead(one.type), [top, below]);
+      cmp(box, head, [top, below]);
+      if (defs) box.appendChild(el('p', 'cs-yourvalue', 'Your value: ' + (text === undefined ? '...' : text) + (typeof raw === 'string' ? ' (not changed)' : '')));
+      if (defs && typeof raw === 'string' && f.default && !choices) {
+        if (raw === f.default) box.appendChild(el('p', 'cs-muted', 'Your value is already the new default.'));
+        else if (sameSize(raw, f.default)) box.appendChild(el('p', 'cs-muted', 'As sizes, ' + raw + ' and ' + f.default + ' are the same amount when 1G counts as 1024M; the app\'s documentation says which forms it reads.'));
+      }
       if (evidence) box.appendChild(el('p', 'cs-evidence', evidence));
-      if (f.kind === 'default' || f.defaultChanged) box.appendChild(el('p', 'cs-muted', 'The template default is now ' + (f.default || 'empty') + '. The value in old settings stays.'));
+      var why = choices ? 'The template writes this default as ' + tpl.default + '. Unraid\'s form shows that as a list and selects the first choice when the value is not one of them.' : '';
+      var off = choices && typeof raw === 'string' && choices.indexOf(raw) < 0;
+      if (f.kind === 'default' || f.defaultChanged) {
+        box.appendChild(el('p', 'cs-muted', 'The template default is now ' + (f.default ? defaultText(f) : 'empty') + '. '
+          + (off ? 'Upgrade keeps your value, but it is not one of the choices: in Unraid\'s form this field shows ' + choiceWord(choices[0]) + ', and Apply saves that. Pick the one you want in the form.'
+                 : 'The value in old settings stays.')
+          + (choices ? ' ' + why : '')));
+      } else if (choices && !saved) {
+        box.appendChild(el('p', 'cs-muted', why + ' Include it sets ' + choiceWord(choices[0]) + '; you can pick another in the form.'));
+      } else if (off) {
+        box.appendChild(el('p', 'cs-muted', 'The template default is ' + defaultText(tpl) + '. Your value is not one of the choices: in Unraid\'s form this field shows ' + choiceWord(choices[0]) + ', and Apply saves that. ' + why));
+      }
     }
     if (!saved) return paint();
     if (hidden) return paint('hidden');
     paint('...');
     post({ action: 'value', app: a.name, key: saved.key }).then(function (r) {
       if (run !== previewRun) return;
-      paint(!r.ok ? 'could not be read' : r.state === 'hidden' ? 'hidden' : r.state === 'absent' ? 'no longer in old settings' : (r.value === '' ? 'empty' : r.value));
+      var known = r.ok && r.state === 'value' && typeof r.value === 'string';
+      paint(!r.ok ? 'could not be read' : r.state === 'hidden' ? 'hidden' : r.state === 'absent' ? 'no longer in old settings' : (r.value === '' ? 'empty' : r.value), known ? r.value : null);
     });
   }
   function otherSide(a, f) {
@@ -494,12 +677,28 @@
         below.push(mr);
       }
     } else if (f.kind === 'image') {
-      walk.appendChild(box); cmp(pv, ['', 'Value'], [['Old settings', 'Image', f.saved], ['Template', 'Image', f.label]]);
-      pv.appendChild(el('p', 'cs-muted', pullNote(f))); below.push(guide(imageGuide(f)));
+      walk.appendChild(box); cmp(pv, ['', 'Value'], [['Old settings', 'Image', f.saved, false, 'on ' + registryName(f.saved)], ['Template', 'Image', f.label, false, 'on ' + registryName(f.label)]]);
+      pv.appendChild(el('p', 'cs-muted', pullNote(f))); below.push(guide(imageGuide(f), f));
+      answerBtn('cs-useimage', ANSWERS.image.text, ans && ans.type === 'image', function () { setAnswer(f, it, 'image'); });
+      answerBtn('cs-keep', 'Keep my image', ans && ans.type === 'keep', function () { setAnswer(f, it, 'keep'); });
     } else if (f.kind === 'address') {
-      walk.appendChild(box); cmp(pv, ['', 'Address'], [['In use', 'Template address', f.saved || 'none', !f.saved], ['Current', 'Template address', f.feed || 'not listed', !f.feed]]); below.push(guide(f.key));
+      walk.appendChild(box); cmp(pv, ['', 'Address'], [['In your settings', 'Template address', f.saved || 'none', !f.saved], ['Listed now', 'Template address', f.feed || 'not listed', !f.feed]]); below.push(guide(addressKey(f), f));
+      if (f.feed) {
+        answerBtn('cs-useaddress', ANSWERS.address.text, ans && ans.type === 'address', function () { setAnswer(f, it, 'address'); });
+        answerBtn('cs-keep', 'Keep the old address', ans && ans.type === 'keep', function () { setAnswer(f, it, 'keep'); });
+      }
+    } else if (f.kind === 'param') {
+      walk.appendChild(box);
+      var prun = previewRun, paintParam = function (v) { pv.textContent = ''; cmp(pv, ['', 'Words'], [['Old settings', f.label, v, v !== null && v.charAt(0) === '(' ], ['Template', f.label, f.template, false]]); };
+      paintParam('...');
+      post({ action: 'value', app: a.name, key: f.key }).then(function (r) {
+        if (prun !== previewRun) return;
+        paintParam(!r.ok ? '(could not be read)' : r.state === 'value' ? r.value : '(not set)');
+      });
+      answerBtn('cs-useparam', ANSWERS.param.text, ans && ans.type === 'param', function () { setAnswer(f, it, 'param'); });
+      answerBtn('cs-keep', 'Keep mine', ans && ans.type === 'keep', function () { setAnswer(f, it, 'keep'); });
     }
-    if (ans) answerRow.appendChild(el('span', 'cs-your', 'Your answer: ' + ANSWERS[ans.type].text));
+    if (ans) answerRow.appendChild(el('span', 'cs-your', 'Your answer: ' + (ans.type === 'keep' && KEEP_WORDS[f.kind] || ANSWERS[ans.type].text)));
     if (!answerRow.childNodes.length) box.removeChild(answerRow);
     if (fieldKinds[f.kind]) box.appendChild(el('p', 'cs-muted', PREVIEW_NOTE));
     below.forEach(function (n) { walk.appendChild(n); });
@@ -687,7 +886,7 @@
       if (p.pinned) box.appendChild(el('p', '', pinNote(p.pinned)));
       p.rows.forEach(function (r) {
         box.appendChild(el('h4', '', r.head));
-        cmp(box, cmpHead(r.type), [['Old settings', r.old[0], r.old[1], r.old[2]], ['Upgraded settings', r.new[0], r.new[1], r.new[2]]]);
+        cmp(box, cmpHead(r.type), [['Old settings', r.old[0], r.old[1], r.old[2]], ['Upgraded settings', r.new[0], r.new[1], r.new[2], r.new[3]]]);
       });
       box.appendChild(el('p', '', 'Unraid recreates this container when you press Apply: it is stopped, removed and started again with the upgraded settings.'));
       var note = [];
@@ -720,10 +919,58 @@
     });
     fin.appendChild(stepBar(ups.length, list2));
   }
+  /* Docker's exit codes: 125 to 127 come from Docker itself, above 128 a signal (128 + n), ex. 137 = 128 + 9, the kill
+     the kernel uses when memory runs out. docs.docker.com/reference/cli/docker/container/run/#exit-status */
+  function exitWords(s) {
+    if (s.oom) return 'exit ' + s.exit + ': the kernel stopped it, as it ran out of memory';
+    var x = s.exit;
+    if (x === null || x === undefined) return '';
+    var w = { 0: 'the app ended on its own, with no error', 1: 'the app reported an error', 2: 'the app reported an error, often about an option it does not accept', 125: 'Docker could not run it', 126: 'its command cannot run', 127: 'its command was not found', 137: 'it was killed, most often because it ran out of memory', 139: 'it crashed', 143: 'it was told to stop' }[x];
+    return 'exit ' + x + ': ' + (w || (x > 128 ? 'it was ended by signal ' + (x - 128) : 'the app reported an error'));
+  }
+  function hhmm(ts) { var d = new Date(ts * 1000), p = function (n) { return (n < 10 ? '0' : '') + n; }; return p(d.getHours()) + ':' + p(d.getMinutes()); }
+  /* Unraid's own log window: the one Logs in the app's menu on the Docker tab opens (dynamix.docker.manager
+     javascript/docker.js: openTerminal('docker', container, '.log'); HeadInlineJS.php opens /logterminal/<name>.log/). */
+  function logButton(parent, app) {
+    if (typeof window.openTerminal !== 'function') { parent.appendChild(el('p', 'cs-muted', 'Its whole log: on the Docker tab, click the app\'s icon, then Logs.')); return; }
+    var b = el('button', 'cs-mini', 'Open its log in Unraid\'s log window'); b.type = 'button'; b.className += ' cs-logopen';
+    b.addEventListener('click', function () { window.openTerminal('docker', app, '.log'); });
+    parent.appendChild(b);
+  }
+  /* The last lines, asked for when opened. They are shown here only: the server writes them nowhere. */
+  function logBox(parent, app) {
+    var d = el('details', 'cs-log'); d.appendChild(el('summary', '', 'Last 40 lines of its log'));
+    var body = el('div'); d.appendChild(body);
+    d.addEventListener('toggle', function () {
+      logOpen[app] = d.open;
+      if (!d.open || body.getAttribute('data-read')) return;
+      body.setAttribute('data-read', '1'); body.textContent = 'Reading the log...';
+      post({ action: 'stoplog', app: app }).then(function (r) {
+        body.textContent = '';
+        if (!r.ok) { body.appendChild(el('p', 'cs-issue', 'Could not read the log: ' + (r.error || 'no answer'))); return; }
+        if (!r.lines.length) { body.appendChild(el('p', 'cs-muted', 'The log is empty.')); return; }
+        var pre = el('pre', 'cs-logtext', r.lines.join('\n')); pre.tabIndex = 0; pre.setAttribute('aria-label', 'Last lines of the log of ' + app); body.appendChild(pre);
+        body.appendChild(el('p', 'cs-muted', 'Shown here only, never saved. Times are UTC, as Docker writes them.'));
+      });
+    });
+    parent.appendChild(d);
+    if (logOpen[app]) d.open = true;
+  }
+  function unreadNote(parent, job) {
+    if (job.unread) parent.appendChild(el('p', 'cs-issue', 'The container\'s state could not be read just now: ' + job.unread + '. This page asks again every few seconds; until then it shows the last state it read.'));
+  }
+  function historyLine(h) {
+    var stop = 'Stopped once' + (h.stopped ? ' at ' + hhmm(h.stopped) : '') + (h.exit !== null && h.exit !== undefined ? ' (exit ' + h.exit + ')' : '');
+    return stop + ', running ' + (h.how === 'start' ? 'after it was started again' : 'after a retry') + ' at ' + hhmm(h.running) + '.'
+      + (h.how === 'start' ? ' The same container started again, from the Docker tab or by its restart policy.' : '');
+  }
   function jobButtons(parent, job, err) {
     var two = el('div', 'cs-two');
-    [['upgraded', 'Try again with the upgraded settings'], ['old', 'Go back to the old settings']].filter(function (b) { return !job.putback || b[0] === 'old'; }).forEach(function (b) {
+    var bs = [['upgraded', 'Try again with the upgraded settings'], ['old', 'Go back to the old settings']];
+    if (job.container === 'stopped' && job.attempt !== 'old') bs.reverse();
+    bs.filter(function (b) { return !job.putback || b[0] === 'old'; }).forEach(function (b) {
       var x = el('button', 'cs-answer', b[1]); x.type = 'button'; x.id = 'cs-job-' + b[0];
+      if (b[0] === 'old' && job.container === 'stopped' && job.attempt !== 'old') x.className += ' cs-first';
       x.addEventListener('click', function () { err.textContent = ''; toForm({ action: 'retry', app: job.app, which: b[0] }, function (t) { err.textContent = t; }); });
       two.appendChild(x);
     });
@@ -745,14 +992,27 @@
     g.appendChild(el('span', '', 'Unraid now holds')); g.appendChild(el('span', '', holds));
     g.appendChild(el('span', '', 'Backup'));
     var bk = el('span'); bk.appendChild(el('strong', '', 'old settings, taken ' + when(job.taken))); backupInto(bk, job); g.appendChild(bk);
+    if (job.stop && (job.container === 'stopped' || job.container === 'created')) {
+      var sw = exitWords(job.stop);
+      g.appendChild(el('span', '', job.container === 'stopped' ? 'Stopped' : 'Created'));
+      g.appendChild(el('span', '', (job.stop.at ? when(job.stop.at) : 'time not known') + (sw ? ', ' + sw : '') + (job.stop.restarting ? '; Docker is starting it again by its restart policy' : '')));
+    }
     box.appendChild(g);
+    unreadNote(box, job);
+    if ((job.required || []).length) {
+      var rq = el('p'); rq.appendChild(el('strong', '', 'Required fields: '));
+      rq.appendChild(document.createTextNode(job.required.map(function (r) { return r.label + ({ empty: ' is empty now; old settings had a value', new: ' is new and empty', changed: ' differs from old settings' }[r.how] || ''); }).join('; ') + '. An app often stops when a required field is empty or has a value it does not accept.'));
+      box.appendChild(rq);
+    }
     if (job.error) {
       var from = { docker: 'Error from Docker', image: 'Unraid does not keep this error, so the image was checked again just now', params: 'Unraid does not keep this error, so the extra parameters were checked again just now' }[job.errorFrom] || 'Error from Docker';
       var p = el('p'); p.appendChild(el('strong', '', from)); box.appendChild(p);
       box.appendChild(el('div', 'cs-err', job.error));
       if (old && /port is already allocated|address already in use/.test(job.error)) box.appendChild(el('p', '', 'Something else is using this port. Stop it, or change the port in Unraid\'s form.'));
-    } else if (job.container === 'stopped') box.appendChild(el('p', '', 'Its log on the Docker tab shows why.'));
+    } else if (job.container === 'stopped') box.appendChild(el('p', '', 'Docker kept no error, so the app\'s own log shows why.'));
     else { var n = el('p'); n.appendChild(el('strong', '', NO_ERROR)); box.appendChild(n); }
+    if (job.container === 'stopped') { logBox(box, job.app); logButton(box, job.app); }
+    if (job.container === 'stopped' && job.attempt !== 'old') box.appendChild(el('p', 'cs-question', 'Going back to the old settings is the quickest way to have the app running again; the upgraded settings stay, to try again later.'));
     jobButtons(box, job, el('p', 'cs-issue'));
     box.appendChild(el('p', '', FOLDERS));
     w.appendChild(box);
@@ -760,7 +1020,7 @@
   }
   function plainBox(job, text, cancel) {
     var w = el('div', 'cs-walk');
-    w.appendChild(el('h3', '', job.app)); w.appendChild(el('p', '', text));
+    w.appendChild(el('h3', '', job.app)); w.appendChild(el('p', '', text)); unreadNote(w, job);
     if (cancel) {
       var cn = el('button', 'cs-mini', 'I did not press Apply'); cn.type = 'button';
       cn.addEventListener('click', function () { post({ action: 'cancel', app: job.app }).then(pollJobs); });
@@ -780,10 +1040,12 @@
       r.appendChild(b); r.appendChild(err);
     }
     d.appendChild(r);
+    if (job.history && job.history.running) { var hl = el('div', 'cs-rowbtn'); hl.appendChild(el('span', 'cs-rowtext', historyLine(job.history))); logButton(hl, job.app); d.appendChild(hl); }
     if ((job.differs || []).length) d.appendChild(el('p', 'cs-muted', 'Unraid saved something else than the upgraded settings for: ' + job.differs.join(', ') + '. That can be your own change in the form.'));
   }
   function drawJobs() {
     jobsEl.textContent = '';
+    if (pollNote) jobsEl.appendChild(el('p', 'cs-issue', pollNote));
     Object.keys(jobs).forEach(function (k) {
       var j = jobs[k], onFinish = planApps.some(function (p) { return p.name === k; }) && pos >= 0;
       if (j.phase === 'failed') jobsEl.appendChild(failedBox(j));
@@ -847,7 +1109,8 @@
     polling = true;
     return post({ action: 'jobs' }).then(function (r) {
       polling = false;
-      if (!r.ok) return;
+      if (!r.ok || !Array.isArray(r.jobs)) { pollTrouble(r.error || 'no answer'); return; }
+      if (pollNote) { pollNote = ''; pollFails = 0; drawJobs(); }
       var before = jobs, now = {}, changed = false;
       r.jobs.forEach(function (j) { now[j.app] = j; });
       jobs = now;
@@ -855,7 +1118,7 @@
       if (JSON.stringify(goneNow) !== JSON.stringify(gone)) { gone = goneNow; changed = true; }
       Object.keys(now).forEach(function (k) {
         var was = before[k] || {}, is = now[k];
-        if (was.phase !== is.phase || was.error !== is.error || was.container !== is.container) changed = true;
+        if (JSON.stringify(was) !== JSON.stringify(is)) changed = true;
         if (was.phase && was.phase !== is.phase && (is.phase === 'applied' || is.phase === 'restored')) { open[k] = true; doneHere[k] = true; post({ action: 'check' }).then(function () { setTimeout(load, 1500); }); }
       });
       if (Object.keys(before).length !== Object.keys(now).length) changed = true;
@@ -863,7 +1126,17 @@
       clearTimeout(jobTimer);
       var busy = r.jobs.some(function (j) { return j.phase === 'form' || j.phase === 'working' || j.phase === 'failed'; });
       if (busy) jobTimer = setTimeout(pollJobs, 4000);
-    }, function () { polling = false; });
+    }, function () { polling = false; pollTrouble('no answer from the server'); });
+  }
+  /* One failed ask must not stop the asking: the card would stand still while the container changes. */
+  function pollTrouble(why) {
+    pollFails++;
+    var busy = Object.keys(jobs).some(function (k) { return /^(form|working|failed)$/.test(jobs[k].phase || ''); });
+    if (!busy) return;
+    var wait = Math.min(60, 4 * pollFails);
+    pollNote = 'Could not ask the server how the upgrade stands (' + why + '). Asking again in ' + wait + ' seconds; what is shown below is from the last answer.';
+    drawJobs();
+    clearTimeout(jobTimer); jobTimer = setTimeout(pollJobs, wait * 1000);
   }
   function apply(s) {
     last = s;

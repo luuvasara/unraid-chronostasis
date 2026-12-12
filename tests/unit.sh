@@ -11,6 +11,7 @@ php "$HERE/tests/hostile-test.php" || fail=1
 php "$HERE/tests/registry-test.php" || fail=1
 php "$HERE/tests/review-test.php" || fail=1
 php "$HERE/tests/timetable-facts-test.php" || fail=1
+php "$HERE/tests/plugins-text-test.php" || fail=1
 for f in "$P"/include/*.php "$P"/scripts/*.php; do php -l "$f" >/dev/null || bad "php -l $f"; done
 bash -n "$P/scripts/chronostasis" && ok "script syntax"
 command -v shellcheck >/dev/null && { shellcheck -S warning "$P/scripts/chronostasis" "$HERE/build.sh" && ok shellcheck || bad shellcheck; }
@@ -50,7 +51,7 @@ RC=$?; grep -q 'Could not get the Community' "$W/run2/state.json" && [ "$RC" = 1
 printf '#!/usr/bin/env python3\n' >"$W/py-sample"; grep -lE '^#!.*python' "$W/py-sample" >/dev/null && ok "the Python check catches a python script" || bad "the Python check cannot fail"
 # status.php gives the page the counts, and the flag behind them, from the report on disk
 J=$(CS_CACHE=$W/cache CS_RUN=$W/run CS_CONFIG=$W/noconfig php "$P/include/status.php")
-python3 -I -c 'import json,sys; c=json.loads(sys.argv[1])["report"]["counts"]; sys.exit(0 if (c["issues"],c["issueApps"])==(7,5) and c["others"]==22 else 1)' "$J" && ok "status.php: 7 to check on 5 apps (no dead address without the status check), 22 other differences" || bad "status.php counts: $J"
+python3 -I -c 'import json,sys; c=json.loads(sys.argv[1])["report"]["counts"]; sys.exit(0 if (c["issues"],c["issueApps"])==(6,5) and c["others"]==23 else 1)' "$J" && ok "status.php: 6 to check on 5 apps, 23 other differences (the moved app's template address is one of them now; no dead address without the status check)" || bad "status.php counts: $J"
 # a report saved by the version before: field differences stay quiet until the next check
 OLD=$W/oldcache; mkdir -p "$OLD"
 printf '%s' '{"apps":[{"name":"a","confidence":"high","feedUrl":"","savedUrl":"","findings":[{"kind":"new","key":"k","label":"X","fp":"abc"}]}]}' >"$OLD/report.json"

@@ -14,7 +14,7 @@ function cs_field_value(array $report, string $app, string $key, string $dir): ?
     if (($a['name'] ?? null) !== $app) continue;
     foreach (($a['findings'] ?? []) as $f) {
       $kind = $f['kind'] ?? '';
-      $saved = $kind === 'renamed' ? ($f['fromKey'] ?? '') : (in_array($kind, ['yours', 'required', 'default'], true) ? ($f['key'] ?? '') : '');
+      $saved = $kind === 'renamed' ? ($f['fromKey'] ?? '') : (in_array($kind, ['yours', 'required', 'default', 'param'], true) ? ($f['key'] ?? '') : '');
       if ($saved === '' || $saved !== $key) continue;
       $file = cs_template_file((string)($a['file'] ?? ''), $dir);
       if ($file === null) return null;
@@ -32,6 +32,13 @@ function cs_read_value(string $file, string $key): ?array {
   libxml_clear_errors(); libxml_use_internal_errors($prev);
   if (!$x) return null;
   $out = ['state' => 'absent'];
+  /* an Extra Parameters option (cs_param_findings): its words in old settings */
+  if (strncmp($key, 'param:', 6) === 0) {
+    $l = cs_param_list(trim((string)$x->ExtraParams));
+    if ($l === null) return null;
+    foreach ($l as $o) if ($o['key'] === substr($key, 6)) $out = ['state' => 'value', 'value' => implode(' ', array_map('cs_shell_word', $o['words']))];
+    return $out;
+  }
   foreach ($x->Config as $c) {
     $a = $c->attributes();
     if (cs_field_key((string)($a['Type'] ?? ''), (string)($a['Target'] ?? ''), (string)($a['Name'] ?? ''), (string)($a['Mode'] ?? '')) !== $key) continue;

@@ -1,0 +1,5 @@
+<?xml version="1.0"?>
+<Container version="2"><Name>mirrorbox</Name><Repository>example/mirrorbox</Repository><Network>bridge</Network><ExtraParams>--restart=always --cpus=2</ExtraParams>
+<TemplateURL>https://raw.githubusercontent.com/example/docker-templates/master/example/mirrorbox.xml</TemplateURL><Support>https://forums.unraid.net/topic/3-mirrorbox/</Support><Project>https://example.org/mirrorbox</Project>
+<Config Name="Config" Target="/config" Default="/mnt/user/appdata/mirrorbox" Mode="rw" Type="Path" Required="true" Mask="false">/mnt/user/appdata/mirrorbox</Config>
+</Container>

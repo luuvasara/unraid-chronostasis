@@ -75,6 +75,8 @@ grep -q 'href="javascript' <<<"$D" && bad "report: a javascript: link" || ok "re
 grep -q 'data-pwned' <<<"$(grep -o '<html[^>]*>' <<<"$D")" && bad "report: a hostile string ran" || ok "report: hostile strings did not run"
 grep -q '&lt;img src=x' <<<"$D" && grep -q 'EVILQUOTE' <<<"$D" && grep -q '&lt;script&gt;' <<<"$D" && ok "report: hostile strings are shown as text" || bad "report: hostile text missing"
 grep -q 'Notes from the check (2)' <<<"$T" && ok "report: notes, closed, with a count" || bad "report: notes"
+grep -qi 'runtime finding' <<<"$T" && bad "report: the page names findings by a class key" || ok "report: findings are named by their tags, never by a class key"
+grep -q 'no python3 on this server now' <<<"$T" && grep -q 'Related findings python3 is missing, and 2 installed plugins use it (Shared command, Check)' <<<"$T" && ok "report: the requirement says python3 is missing and links the Shared command finding" || bad "report: requirement without python3 not concrete"
 grep -q 'class="cc-note"' <<<"$D" && bad "report: stale-knowledge-base note on a current report" || ok "report: no stale note when the knowledge base matches"
 grep -qiE '\b(bad|broken|wrong|dangerous)\b' <<<"$(sed -n '/id="cc-root"/,$p' <<<"$T" | sed 's/EVIL[A-Z]*//g')" && bad "report: judging words about plugins" || ok "report: no judging words in the page text"
 
@@ -134,11 +136,18 @@ find "$W/live/cache" -mindepth 1 ! -name plugins.json | grep . && bad "live: the
 
 # 2026.12.07b: new findings, version notes, and what Fix Common Problems checks itself
 D=$(dom $((PORT + 8))); T=$(text "$D")
-[ "$(grep -o '<details class="cc-item' <<<"$D" | wc -l)" = 7 ] && ok "clash: 7 findings" || bad "clash: findings $(grep -o '<details class="cc-item' <<<"$D" | wc -l)"
+[ "$(grep -o '<details class="cc-item' <<<"$D" | wc -l)" = 8 ] && ok "clash: 8 findings" || bad "clash: findings $(grep -o '<details class="cc-item' <<<"$D" | wc -l)"
 grep -q 'Also found by Fix Common Problems' <<<"$T" && grep -q 'Fix Common Problems checks this: blacklistedPluginsInstalled , see its results' <<<"$T" && ok "clash: one line per check Fix Common Problems runs itself" || bad "clash: no FCP pointers"
 [ "$(grep -o 'not yet checked in this version' <<<"$T" | wc -l)" = 1 ] && ok "clash: the finding from a newer plugin version than seen is marked, the others are not" || bad "clash: unverified tag count"
 grep -q 'System folders' <<<"$T" && ok "clash: the system folder class has its label" || bad "clash: no sysdir label"
 grep -q 'also in Fix Common Problems' <<<"$T" && bad "clash: 'also in Fix Common Problems' on a finding FCP does not check" || ok "clash: no FCP tag where FCP lacks the check"
+# 2026.12.12: every short name in a listing has its full path as title and tooltip; links between findings
+grep -q 'tabindex="0" title="/usr/lib64/perl5/vendor_perl/auto/NetSNMP/OID/OID.so" aria-describedby="cc-p-[0-9]*">NetSNMP/OID/OID.so<' <<<"$D" && grep -q 'title="/var/lib/pkgtools/packages/perl-5.44.0-x86_64-1" aria-describedby="cc-p-[0-9]*">its package record<' <<<"$D" && ok "clash: a perl module and 'its package record' carry their full paths" || bad "clash: perl module tooltips"
+n=$(grep -o 'class="cc-pathref"' <<<"$D" | wc -l); m=$(grep -o 'class="cc-pathref" tabindex="0" title="/[^"]*" aria-describedby="cc-p-[0-9]*"' <<<"$D" | wc -l); t=$(grep -o 'class="cc-pathtip" id="cc-p-[0-9]*" role="tooltip">/' <<<"$D" | wc -l)
+[ "$n" -ge 9 ] && [ "$n" = "$m" ] && [ "$n" = "$t" ] && ok "clash: $n short names, each focusable with a full path as title and as its tooltip" || bad "clash: short names $n, with title $m, tooltips $t"
+grep -q 'python3 3.12.8 is on this server now: /usr/bin/python3, from the plugin cache-mover' <<<"$T" && grep -q 'Related findings pip3 and pip install modules for another python3 than the one that runs (Shared command, Check)' <<<"$T" && ok "clash: the requirement says where python3 comes from and links its Shared command finding" || bad "clash: requirement made concrete"
+D=$(dom $((PORT + 8)) '&do=a.cc-jump')
+grep -qE 'class="cc-item cc-sev-warning cc-hit" id="cc-f-[0-9a-f]+" open' <<<"$D" && ok "clash: a related-finding link opens and marks the finding it names" || bad "clash: related link did not open its finding"
 S=$(act pluginsshare TOKEN123 $((PORT + 8)))
 grep -q -- '- checked by Fix Common Problems: blacklistedPluginsInstalled' <<<"$S" && ok "clash share: names the checks left to Fix Common Problems" || bad "clash share: no FCP line"
 grep -qE 'unraid-ltfs-2025|net-snmp-5\.9' <<<"$S" && bad "clash share: a package name in the report" || ok "clash share: package names replaced"

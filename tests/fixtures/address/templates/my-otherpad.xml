@@ -1,0 +1,5 @@
+<?xml version="1.0"?>
+<Container version="2"><Name>otherpad</Name><Repository>example/otherpad</Repository><Network>bridge</Network>
+<TemplateURL>https://raw.githubusercontent.com/olduser/templates/main/otherpad.xml</TemplateURL><Support>https://forums.unraid.net/topic/5-otherpad-old/</Support>
+<Config Name="Data" Target="/data" Default="" Mode="rw" Type="Path" Required="false" Mask="false">/mnt/user/appdata/otherpad</Config>
+</Container>

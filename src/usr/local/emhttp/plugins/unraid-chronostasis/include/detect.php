@@ -89,12 +89,16 @@ function cs_read_template(string $file): ?array {
       'type' => cs_real_type($type), 'label' => cs_field_label($type, $target, $name, $mode), 'name' => $name,
       'required' => strtolower((string)($a['Required'] ?? '')) === 'true', 'mask' => $mask,
       'default' => $mask ? '' : sha1((string)($a['Default'] ?? '')), 'disabled' => cs_is_disabled($type, $name),
+      /* the default the saved copy was written with, shown next to the template's on a Default differs card */
+      'shownDefault' => $mask ? '' : cs_text((string)($a['Default'] ?? ''), 1024),
     ];
   }
   return [
     'name' => cs_text((string)$x->Name, 255), 'file' => basename($file), 'stamp' => $stamp, 'repository' => cs_text(trim((string)$x->Repository), 255), 'url' => cs_text(trim((string)$x->TemplateURL), 2048),
     'support' => cs_http_url((string)$x->Support), 'project' => cs_http_url((string)$x->Project),
     'containerNet' => cs_is_container_net((string)$x->Network, (string)$x->ExtraParams),
+    'extra' => cs_text(trim((string)$x->ExtraParams), 4096),
+    'privileged' => strtolower(trim((string)$x->Privileged)) === 'true', 'network' => cs_text(strtolower(trim((string)$x->Network)), 64),
     'legacy' => (string)($x->attributes()['version'] ?? '') !== '2' && !isset($x->Config), 'fields' => $fields,
   ];
 }
@@ -156,6 +160,7 @@ function cs_read_templates(array $report): ?array {
   return is_string($g) && $g !== '' && ($t['generation'] ?? null) === $g && is_array($t['apps'] ?? null) ? $t['apps'] : null;
 }
 function cs_template_data(array $app): array {
+  $url = (string)($app['TemplateURL'] ?? $app['caTemplateURL'] ?? '');
   $f = []; $quoted = [];
   foreach (cs_feed_configs($app) as $r) {
     $k = cs_field_key($r['Type'], $r['Target'], $r['Name'], $r['Mode']);
@@ -163,7 +168,7 @@ function cs_template_data(array $app): array {
     foreach ($r as $v) if (strpos($v, '"') !== false) { $quoted[$k] = cs_field_label($r['Type'], $r['Target'], $r['Name'], $r['Mode']); continue 2; }
     $f[$k] = $r;
   }
-  return ['webui' => cs_text($app['WebUI'] ?? '', 512), 'fields' => $f, 'quoted' => $quoted];
+  return ['webui' => cs_text($app['WebUI'] ?? '', 512), 'url' => $url, 'icon' => (string)($app['Icon'] ?? ''), 'fields' => $f, 'quoted' => $quoted];
 }
 
 /* One container entry of the feed with only the keys this plugin reads, each checked; null when it has no valid image.
@@ -176,7 +181,16 @@ function cs_feed_app($a): ?array {
     'Support' => cs_http_url($a['Support'] ?? ''), 'Project' => cs_http_url($a['Project'] ?? ''), 'WebUI' => cs_text($a['WebUI'] ?? '', 512),
     'Deprecated' => !empty($a['Deprecated']) && $a['Deprecated'] !== 'false', 'Blacklist' => !empty($a['Blacklist']) && $a['Blacklist'] !== 'false',
     'Config' => array_map(fn($r) => ['@attributes' => $r], cs_feed_configs($a))];
-  foreach (['TemplateURL', 'caTemplateURL'] as $k) if (($u = cs_http_url($a[$k] ?? '')) !== '') $out[$k] = $u;
+  foreach (['TemplateURL', 'caTemplateURL', 'Registry', 'Icon'] as $k) if (($u = cs_http_url($a[$k] ?? '')) !== '') $out[$k] = $u;
+  if (is_string($a['ExtraParams'] ?? null) && trim($a['ExtraParams']) !== '') $out['ExtraParams'] = cs_text(trim($a['ExtraParams']), 4096);
+  /* the template's own description, plain text, for the tooltip on its name */
+  foreach (['Overview', 'Description'] as $k) {
+    if (!is_string($a[$k] ?? null)) continue;
+    /* a line break or block tag becomes a space before the tags go, also when it comes back from an entity (&lt;br&gt;) */
+    $plain = fn(string $x) => strip_tags(preg_replace(['~<br\s*/?>|</?(p|div|li|ul|ol|h[1-6])\b[^>]*>~i', '/\[\/?[a-z]+[^\]]*\]/i'], ' ', $x));
+    $t = cs_text(trim(preg_replace('/\s+/', ' ', $plain(html_entity_decode($plain($a[$k]), ENT_QUOTES | ENT_HTML5, 'UTF-8')))), 600);
+    if ($t !== '') { $out['Overview'] = $t; break; }
+  }
   foreach (['ModeratorComment', 'CAComment'] as $k) {
     if (!is_string($a[$k] ?? null)) continue;
     /* tags out, entities decoded, and tags out again: &lt;script&gt; must not come back as markup */
@@ -331,9 +345,68 @@ function cs_required_gap(array $f): bool {
   return empty($f['disabled']) && $f['required'] && $f['noDefault'] && in_array(strtolower($f['type']), ['path', 'port', 'variable'], true);
 }
 /* What the summary and the walkthrough count. Field differences only with the warn mark (a required field with no
- * default, cs_required_gap) and the renamed variable; image, address and moderation findings always. */
+ * default, cs_required_gap) and the renamed variable; image and moderation findings always. The template address is
+ * an other difference: Unraid keeps it with the settings but runs nothing from it (webgui DockerClient.php
+ * updateUserTemplate() returns at once, and the form keeps the field hidden), so the app is not affected. */
 function cs_to_check(array $f): bool {
-  return !in_array($f['kind'], ['new', 'yours', 'required', 'default'], true) || !empty($f['warn']);
+  return !in_array($f['kind'], ['new', 'yours', 'required', 'default', 'address', 'param'], true) || !empty($f['warn']);
+}
+/* The registry part of an image name, '' for Docker Hub. */
+function cs_repo_registry(string $r): string {
+  $r = strtolower(trim($r));
+  $first = explode('/', $r)[0];
+  if (strpos($r, '/') === false || (strpos($first, '.') === false && strpos($first, ':') === false && $first !== 'localhost')) return '';
+  return in_array($first, ['docker.io', 'index.docker.io', 'registry.hub.docker.com', 'registry-1.docker.io'], true) ? '' : $first;
+}
+/* Is the template at the current address the same author's, moved? The same image name (registry left out) and the same
+ * GitHub account in both raw addresses, or the same support link. Returns the evidence and the differences in words. */
+function cs_move_evidence(array $t, array $app): array {
+  $ev = []; $diff = [];
+  $mine = cs_repo_base($t['repository']); $theirs = cs_repo_base((string)$app['Repository']);
+  if ($mine === $theirs) $ev[] = 'same image name, ' . $theirs; else $diff[] = 'another image: ' . $theirs . ' (yours: ' . $mine . ')';
+  $o = [cs_url_owner($t['url']), cs_url_owner((string)($app['TemplateURL'] ?? $app['caTemplateURL'] ?? ''))];
+  if ($o[0] !== '' && $o[0] === $o[1]) $ev[] = 'same GitHub account, ' . $o[1];
+  elseif ($o[0] !== '' && $o[1] !== '') $diff[] = 'another GitHub account: ' . $o[1] . ' (yours: ' . $o[0] . ')';
+  $sup = [rtrim(strtolower($t['support']), '/'), rtrim(strtolower((string)($app['Support'] ?? '')), '/')];
+  if ($sup[0] !== '' && $sup[0] === $sup[1]) $ev[] = 'same support link';
+  $same = $mine === $theirs && count($ev) > 1;
+  return ['author' => $same ? 'same' : ($diff ? 'other' : ''), 'owner' => $same ? $o[1] : '', 'evidence' => $ev, 'differs' => $diff];
+}
+/* A moderator comment that names a setting is checked against old settings, ex. "This template is set up to run as
+ * Privileged": does this container run Privileged? Only settings a comment can be mapped to with certainty: Privileged
+ * (the Privileged field, or --privileged in Extra Parameters) and the host network (Network host, or --net=host / --network=host).
+ * 'why' quotes the template description's own sentence on that setting; nothing is judged. */
+function cs_moderation_setting(string $txt, array $t, array $app): array {
+  $words = cs_param_list((string)($t['extra'] ?? '')) ?? [];
+  $has = fn(string $k, ?string $v = null) => (bool)array_filter($words, fn($o) => $o['key'] === $k && ($v === null || $o['value'] === $v));
+  if (preg_match('/\bprivileged\b/i', $txt)) { $set = 'Privileged'; $on = !empty($t['privileged']) || $has('--privileged'); $re = '/privileg/i'; }
+  elseif (preg_match('/\bhost network|network(ing)? (mode )?(of )?(the )?host\b|--net(work)?=host/i', $txt)) { $set = 'Host network'; $on = ($t['network'] ?? '') === 'host' || $has('--network', 'host'); $re = '/\bhost network|network.{0,20}\bhost\b/i'; }
+  else return [];
+  $why = '';
+  foreach (preg_split('/(?<=[.!?])\s+/', (string)($app['Overview'] ?? '')) as $sentence) if (preg_match($re, $sentence)) { $why = cs_text($sentence, 300); break; }
+  return ['setting' => $set, 'yours' => $on, 'tplWhy' => $why];
+}
+/* Extra Parameters: one finding per option the template sets that old settings lack or set otherwise, ex. --restart.
+ * The template's words are in the finding; yours are not (the page asks for them, include/value.php), as they can hold
+ * values such as -e PASSWORD=... An option only in old settings is yours and stays, with no finding. */
+function cs_param_findings(string $saved, string $tpl): array {
+  $mine = cs_param_list($saved); $theirs = cs_param_list($tpl);
+  if ($mine === null || $theirs === null) return [];
+  $have = [];
+  foreach ($mine as $o) if ($o['key'] !== '') $have[$o['key']] = $o['words'];
+  $out = []; $seen = [];
+  foreach ($theirs as $o) {
+    $k = $o['key'];
+    if ($k === '' || isset($seen[$k]) || ($have[$k] ?? null) === $o['words']) continue;
+    $seen[$k] = true;
+    $text = implode(' ', array_map('cs_shell_word', $o['words']));
+    $out[] = cs_finding('param', 'param:' . $k, $k, $text, ['template' => $text, 'words' => $o['words'], 'had' => isset($have[$k])]);
+  }
+  return $out;
+}
+/* The GitHub account a raw template address lives in, '' when it is not on raw.githubusercontent.com. */
+function cs_url_owner(string $u): string {
+  return preg_match('~^https?://raw\.githubusercontent\.com/([^/]+)/~i', trim($u), $m) ? strtolower($m[1]) : '';
 }
 
 /* The two images of an image difference, old settings first, or [] when the images agree or there is no template.
@@ -354,6 +427,7 @@ function cs_app(array $t, array $idx, ?int $http, array $history = [], array $im
         'candidates' => $m['candidates'], 'support' => $t['support'], 'project' => $t['project'], 'containerNet' => $t['containerNet'],
         'source' => $app ? (string)($app['Repo'] ?? '') : '', 'findings' => [], 'disabledFields' => [], 'notApplicable' => [], 'moved' => [],
         'feedName' => $app ? (string)($app['Name'] ?? '') : '', 'feedImage' => $app ? (string)$app['Repository'] : '',
+        'overview' => $app ? (string)($app['Overview'] ?? '') : '', 'feedRegistry' => $app ? (string)($app['Registry'] ?? '') : '',
         'savedUrl' => $t['url'], 'feedUrl' => $app ? (string)($app['TemplateURL'] ?? $app['caTemplateURL'] ?? '') : ''];
   if ($app) {
     if ($r['support'] === '') $r['support'] = is_string($app['Support'] ?? null) ? $app['Support'] : '';
@@ -363,7 +437,7 @@ function cs_app(array $t, array $idx, ?int $http, array $history = [], array $im
   $r['address'] = $state;
   $feedUrl = $app ? (string)($app['TemplateURL'] ?? $app['caTemplateURL'] ?? '') : '';
   if (in_array($state, ['dead', 'other', 'missing'], true) && ($app || $state === 'dead')) {
-    $r['findings'][] = cs_finding('address', $state, $state, $state . $feedUrl, ['saved' => $t['url'], 'feed' => $feedUrl]);
+    $r['findings'][] = cs_finding('address', $state, $state, $state . $feedUrl, ['saved' => $t['url'], 'feed' => $feedUrl, 'answers' => $http !== null && $http >= 200 && $http < 400, 'http' => $http] + ($app ? cs_move_evidence($t, $app) : []));
   }
   $dep = $idx['deprecated'][$t['repository']] ?? $idx['deprecated'][cs_repo_full($t['repository'])] ?? null;
   $blk = $idx['blacklisted'][$t['repository']] ?? $idx['blacklisted'][cs_repo_full($t['repository'])] ?? null;
@@ -376,10 +450,11 @@ function cs_app(array $t, array $idx, ?int $http, array $history = [], array $im
   foreach (['ModeratorComment', 'CAComment'] as $f) {
     if (is_string($app[$f] ?? null) && trim($app[$f]) !== '') {
       $txt = $app[$f];  /* plain text already: cs_feed_app() */
-      $r['findings'][] = cs_finding('moderation', strtolower($f), 'Moderator comment', $txt, ['text' => $txt]);
+      $r['findings'][] = cs_finding('moderation', strtolower($f), 'Moderator comment', $txt, ['text' => $txt] + cs_moderation_setting($txt, $t, $app));
     }
   }
   if ($app === null) return $r;
+  foreach (cs_param_findings((string)($t['extra'] ?? ''), (string)($app['ExtraParams'] ?? '')) as $f) $r['findings'][] = $f;
   if (cs_repo_full((string)$app['Repository']) !== cs_repo_full($t['repository'])) {
     $r['findings'][] = cs_finding('image', 'repository', (string)$app['Repository'], (string)$app['Repository'], ['saved' => $t['repository'],
       'savedState' => cs_state_word($images[$t['repository']] ?? ''), 'templateState' => cs_state_word($images[(string)$app['Repository']] ?? '')]);
@@ -435,9 +510,9 @@ function cs_app(array $t, array $idx, ?int $http, array $history = [], array $im
     /* one field is one row: a default that changed along with the required flag goes in the same finding */
     if ($f['required'] !== $l['required']) {
       $r['findings'][] = cs_finding('required', $k, $f['label'], (int)$f['required'] . ($otherDefault ? $f['default'] : ''), ['type' => $f['type'], 'required' => $f['required'], 'mask' => $f['mask'] || $l['mask']]
-        + ($otherDefault ? ['default' => $f['shownDefault'], 'defaultChanged' => true] : []));
+        + ($otherDefault ? ['default' => $f['shownDefault'], 'savedDefault' => $l['shownDefault'] ?? '', 'defaultChanged' => true] : []));
     } elseif ($otherDefault) {
-      $r['findings'][] = cs_finding('default', $k, $f['label'], $f['default'], ['type' => $f['type'], 'default' => $f['shownDefault'], 'mask' => false]);
+      $r['findings'][] = cs_finding('default', $k, $f['label'], $f['default'], ['type' => $f['type'], 'default' => $f['shownDefault'], 'savedDefault' => $l['shownDefault'] ?? '', 'mask' => false]);
     }
   }
   return $r;
@@ -481,13 +556,30 @@ function cs_diagnosis(array $a, array $f): string {
     case 'image':
       if (($f['savedState'] ?? '') === 'unavailable' && ($f['templateState'] ?? '') === 'ok') return 'The image in old settings can\'t be pulled any more and the template\'s image can: the template names where this app is published now.';
       if (($f['templateState'] ?? '') === 'unavailable' && ($f['savedState'] ?? '') === 'ok') return 'The template still names an image that can\'t be pulled any more, and the image in old settings can: old settings are the current side here.';
-      return 'Old settings and the template name different images. It can be the same app on another registry, or another build: check the Project link before changing anything.';
+      $reg = fn($i) => cs_repo_registry($i) === '' ? 'Docker Hub' : cs_repo_registry($i);
+      if (cs_repo_base((string)$f['saved']) === cs_repo_base((string)$f['label']))
+        return 'Old settings and the template name the same image, ' . cs_repo_base((string)$f['label']) . ', on two registries: ' . $reg((string)$f['saved']) . ' in old settings, ' . $reg((string)$f['label']) . ' in the template.';
+      return 'Old settings and the template name different images: ' . $f['saved'] . ' and ' . $f['label'] . '; check the Project link before you switch.';
     case 'address':
-      if ($f['key'] === 'dead') return 'The address in old settings answers 404. Unraid does not use this address at run time, so nothing breaks, but it no longer shows where the template lives.';
-      if ($f['key'] === 'other') return 'Community Applications lists another address for this app. The template may have moved, or this may be a different author\'s template for the same image.';
-      return 'Old settings have no template address, so it can only be matched by its image.';
+      $code = (int)($f['http'] ?? 0) ?: 404;
+      $runs = ' Unraid keeps this address with the settings but runs nothing from it, so the app is not affected.';
+      $owners = [cs_url_owner((string)($f['saved'] ?? '')), cs_url_owner((string)($f['feed'] ?? ''))];
+      $account = $owners[0] !== '' && $owners[1] !== '' && $owners[0] !== $owners[1] ? ' The current address is in another GitHub account: ' . $owners[1] . ', before ' . $owners[0] . '.' : '';
+      $moved = ($f['author'] ?? '') === 'same' ? ' ' . (($f['owner'] ?? '') !== '' ? $f['owner'] : 'The author') . ' moved this template to the address Community Applications lists: ' . implode(', ', $f['evidence']) . '.' : '';
+      if ($f['key'] === 'dead') return (($f['feed'] ?? '') !== '' ? 'The file at the address in old settings is gone (' . $code . ').' . ($moved ?: ' Community Applications lists this template at another address now.' . $account)
+                                                             : 'The address in old settings answers ' . $code . ', and Community Applications lists no template for this image.') . $runs;
+      if ($f['key'] === 'other') return ($moved ? 'The address in old settings ' . (!empty($f['answers']) ? 'still answers, but it ' : '') . 'is not the one Community Applications lists.' . $moved : 'Community Applications lists this template at another address.' . $account) . $runs;
+      return 'Old settings have no template address, so it can only be matched by its image.' . $runs;
+    case 'param':
+      return 'The template sets ' . $f['template'] . ' in Extra Parameters, and old settings ' . (!empty($f['had']) ? 'set ' . $f['label'] . ' otherwise' : 'do not set ' . $f['label'])
+        . '. Docker reads these when the container is created. Upgrade keeps yours unless you answer that it should take the template\'s.';
     case 'moderation':
-      return 'This comes from the Community Applications moderators.';
+      $what = in_array($f['key'], ['deprecated', 'blacklisted'], true) ? 'This is how Community Applications marks the app in its feed.'
+        : 'Community Applications moderators attach this note to the app; the Apps tab shows it under "Attention:" in the app\'s info window.';
+      if (($f['setting'] ?? '') === '') return $what . ' It is shown here because it concerns the app you run.';
+      return $what . ' ' . (!empty($f['yours']) ? 'Your settings run this container with ' . $f['setting'] . ', so the note applies to it.'
+        . (($f['tplWhy'] ?? '') !== '' ? ' The template\'s description says: "' . $f['tplWhy'] . '"' : ' The template\'s description does not say why.')
+        : 'Your settings do not use ' . $f['setting'] . ', so the note does not apply to your container.');
   }
   return '';
 }

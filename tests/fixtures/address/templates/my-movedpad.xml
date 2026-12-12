@@ -1,0 +1,5 @@
+<?xml version="1.0"?>
+<Container version="2"><Name>movedpad</Name><Repository>example/movedpad:amd64-latest</Repository><Network>bridge</Network>
+<TemplateURL>https://raw.githubusercontent.com/example/unraid-templates/main/movedpad.xml</TemplateURL><Support>https://forums.unraid.net/topic/4-movedpad/</Support>
+<Config Name="Data" Target="/data" Default="" Mode="rw" Type="Path" Required="false" Mask="false">/mnt/user/appdata/movedpad</Config>
+</Container>

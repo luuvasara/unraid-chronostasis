@@ -128,6 +128,159 @@
      }
     }
    ]
+  },
+  {
+   "Name": "listshelf",
+   "Repo": "Example's Repository",
+   "Repository": "example/listshelf",
+   "TemplateURL": "https://raw.githubusercontent.com/example/templates/main/listshelf.xml",
+   "Support": "https://forums.unraid.net/topic/2-listshelf/",
+   "Project": "https://github.com/example/listshelf",
+   "Config": [
+    {
+     "@attributes": {
+      "Name": "Config",
+      "Target": "/config",
+      "Default": "/mnt/user/appdata/listshelf",
+      "Mode": "rw",
+      "Type": "Path",
+      "Required": "true",
+      "Mask": "false"
+     }
+    },
+    {
+     "@attributes": {
+      "Name": "Health check",
+      "Target": "ENABLE_HEALTHCHECK",
+      "Default": "yes|no",
+      "Mode": "",
+      "Type": "Variable",
+      "Required": "false",
+      "Mask": "false"
+     }
+    },
+    {
+     "@attributes": {
+      "Name": "Colour mode",
+      "Target": "COLOR_MODE",
+      "Default": "auto|light|dark",
+      "Mode": "",
+      "Type": "Variable",
+      "Required": "false",
+      "Mask": "false"
+     }
+    },
+    {
+     "@attributes": {
+      "Name": "Cache mode",
+      "Target": "CACHE_MODE",
+      "Default": "full|partial|off",
+      "Mode": "",
+      "Type": "Variable",
+      "Required": "false",
+      "Mask": "false"
+     }
+    },
+    {
+     "@attributes": {
+      "Name": "Sync mode",
+      "Target": "SYNC_MODE",
+      "Default": "pull|push",
+      "Mode": "",
+      "Type": "Variable",
+      "Required": "false",
+      "Mask": "false"
+     }
+    },
+    {
+     "@attributes": {
+      "Name": "Access mode",
+      "Target": "ACCESS_MODE",
+      "Default": "open|closed",
+      "Mode": "",
+      "Type": "Variable",
+      "Required": "false",
+      "Mask": "true"
+     }
+    },
+    {
+     "@attributes": {
+      "Name": "Router rule",
+      "Target": "example.router.rule",
+      "Default": "Host(`a.example`) || Host(`b.example`)",
+      "Mode": "",
+      "Type": "Label",
+      "Required": "false",
+      "Mask": "false"
+     }
+    }
+   ]
+  },
+  {
+   "Name": "ramshelf",
+   "Repo": "Example's Repository",
+   "Repository": "example/ramshelf",
+   "TemplateURL": "https://raw.githubusercontent.com/example/templates/main/ramshelf.xml",
+   "Support": "https://forums.unraid.net/topic/3-ramshelf/",
+   "Project": "https://github.com/example/ramshelf",
+   "Overview": "Ramshelf is an example virtual machine app for example data.",
+   "Config": [
+    {
+     "@attributes": {
+      "Name": "Storage",
+      "Target": "/storage",
+      "Default": "/mnt/user/appdata/ramshelf",
+      "Mode": "rw",
+      "Type": "Path",
+      "Required": "true",
+      "Mask": "false"
+     }
+    },
+    {
+     "@attributes": {
+      "Name": "RAM size",
+      "Target": "RAM_SIZE",
+      "Default": "2G",
+      "Mode": "",
+      "Type": "Variable",
+      "Required": "false",
+      "Mask": "false"
+     }
+    },
+    {
+     "@attributes": {
+      "Name": "CPU cores",
+      "Target": "CPU_CORES",
+      "Default": "2",
+      "Mode": "",
+      "Type": "Variable",
+      "Required": "false",
+      "Mask": "false"
+     }
+    },
+    {
+     "@attributes": {
+      "Name": "Disk size",
+      "Target": "DISK_SIZE",
+      "Default": "256G",
+      "Mode": "",
+      "Type": "Variable",
+      "Required": "false",
+      "Mask": "false"
+     }
+    },
+    {
+     "@attributes": {
+      "Name": "Display",
+      "Target": "DISPLAY",
+      "Default": "vnc",
+      "Mode": "",
+      "Type": "Variable",
+      "Required": "true",
+      "Mask": "false"
+     }
+    }
+   ]
   }
  ]
 }

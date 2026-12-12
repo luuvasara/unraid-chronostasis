@@ -1,0 +1,5 @@
+<?xml version="1.0"?>
+<Container version="2"><Name>modpad</Name><Repository>example/modpad</Repository><Network>bridge</Network><Privileged>true</Privileged>
+<TemplateURL>https://raw.githubusercontent.com/example/templates/main/modpad.xml</TemplateURL><Support>https://forums.unraid.net/topic/7-modpad/</Support>
+<Config Name="Data" Target="/data" Default="" Mode="rw" Type="Path" Required="false" Mask="false">/mnt/user/appdata/modpad</Config>
+</Container>
