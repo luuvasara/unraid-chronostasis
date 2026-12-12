@@ -67,7 +67,7 @@ An image under the same name on two registries, ex. Docker Hub and ghcr.io, is n
 
 Extra Parameters are compared option by option, ex. `--restart=always` in old settings against `--restart=unless-stopped` in the template. For each option the template sets otherwise you answer "Use the template's" or "Keep mine"; your other options stay.
 
-A different image, a template address or an Extra Parameters option changes only when you answer for it, and only in the upgraded settings, which you review in Unraid's form before Apply. Where the template now comes from another GitHub account or names another image, the page names that difference first.
+A different image or an Extra Parameters option changes only when you answer for it. The template address changes with any upgrade of the app, unless you answer "Keep the old address". All of these change only in the upgraded settings, which you review in Unraid's form before Apply. Where the template now comes from another GitHub account or names another image, the page names that difference first.
 
 ## Finish: upgrade or report
 

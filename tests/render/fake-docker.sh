@@ -7,11 +7,13 @@ S=${CS_FAKE_DOCKER:?}; echo "$*" >>"$S/calls.log"
 case $1 in
   ps) ls "$S/c" 2>/dev/null ;;
   inspect)
-    if [ "${*: -1}" = "${*: -1}" ] && [[ "$*" == *'.HostConfig.NetworkMode}}'* ]] && [[ "$*" != *'.State.Status'* ]]; then
+    [ -f "$S/inspect-error" ] && { cat "$S/inspect-error" >&2; exit 1; }
+    if [[ "$*" == *'.HostConfig.NetworkMode}}'* ]] && [[ "$*" != *'.State.Status'* ]]; then
       shift 5; for n in "$@"; do [ -f "$S/c/$n" ] && echo "/$n|$(cut -d'|' -f6 "$S/c/$n")"; done; exit 0
     fi
-    [ -f "$S/inspect-error" ] && { cat "$S/inspect-error" >&2; exit 1; }
-    n=${*: -1}; [ -f "$S/c/$n" ] || { echo "Error: No such container: $n" >&2; exit 1; }
+    # a container is asked for by name or by its id (the first field of its line)
+    n=${*: -1}; [ -f "$S/c/$n" ] || n=$(grep -l "^$n|" "$S"/c/* 2>/dev/null | head -1 | xargs -r basename)
+    [ -n "$n" ] && [ -f "$S/c/$n" ] || { echo "Error: No such container: ${*: -1}" >&2; exit 1; }
     if [[ "$*" == *'.State.FinishedAt'* ]]; then cat "$S/stop/$n" 2>/dev/null || echo '0|0001-01-01T00:00:00Z|false|'; else cat "$S/c/$n"; fi ;;
   logs)
     n=${*: -1}; [ -f "$S/c/$n" ] || { echo "Error: No such container: $n" >&2; exit 1; }

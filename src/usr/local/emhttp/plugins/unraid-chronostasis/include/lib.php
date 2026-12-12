@@ -116,7 +116,8 @@ function cs_split_args(string $s): ?array {
     $ch = $s[$i];
     if ($q !== '') {
       if ($ch === $q) $q = '';
-      elseif ($ch === '\\' && $q === '"' && $i + 1 < $n) $cur .= $s[++$i];
+      // inside double quotes a backslash escapes only $ ` " \ and a newline; before anything else it stays
+      elseif ($ch === '\\' && $q === '"' && $i + 1 < $n) $cur .= strpos("$`\"\\\n", $s[$i + 1]) !== false ? $s[++$i] : $ch;
       // inside double quotes the shell still expands $ and `: Unraid runs the parameters through one, this check does not
       elseif ($q === '"' && ($ch === '$' || $ch === '`')) return null;
       else $cur .= $ch;
@@ -124,6 +125,9 @@ function cs_split_args(string $s): ?array {
     elseif ($ch === '\\' && $i + 1 < $n) { $cur .= $s[++$i]; $in = true; }
     elseif (ctype_space($ch)) { if ($in) { $out[] = $cur; $cur = ''; $in = false; } }
     elseif (strpos(';|&$`<>()', $ch) !== false) return null;
+    // unquoted * ? [ are file name patterns, a ~ at the start of a word or after = or : is a home folder and {a,b} a list: the shell
+    // would change them, so they are not compared (quoted, the words could no longer mean what they meant)
+    elseif (strpos('*?[', $ch) !== false || ($ch === '~' && (!$in || in_array(substr($cur, -1), ['=', ':'], true))) || ($ch === '{' && preg_match('/^\{[^\s{}]*(,|\.\.)[^\s{}]*\}/', substr($s, $i)))) return null;
     else { $cur .= $ch; $in = true; }
   }
   if ($q !== '') return null;
@@ -153,7 +157,10 @@ function cs_param_list(string $s): ?array {
     elseif (in_array($a, CS_PARAM_FLAGS, true) || $i + 1 >= $n || ($w[$i + 1] !== '' && $w[$i + 1][0] === '-')) { $name = $a; $val = null; $words = [$a]; }
     else { $name = $a; $val = $w[++$i]; $words = [$a, $val]; }
     $name = CS_PARAM_ALIAS[$name] ?? $name;
-    $out[] = ['key' => in_array($name, CS_PARAM_MULTI, true) && $val !== null ? $name . ' ' . preg_split('/[=:]/', $val, 2)[0] : $name, 'value' => $val, 'words' => $words];
+    /* --mount is told apart by its target (dst, destination or target); with none named, by its whole value */
+    if ($name === '--mount' && $val !== null) $key = '--mount ' . (preg_match('/(?:^|,)(?:dst|destination|target)=([^,]*)/', $val, $mm) ? $mm[1] : $val);
+    else $key = in_array($name, CS_PARAM_MULTI, true) && $val !== null ? $name . ' ' . preg_split('/[=:]/', $val, 2)[0] : $name;
+    $out[] = ['key' => $key, 'value' => $val, 'words' => $words];
   }
   return $out;
 }

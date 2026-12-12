@@ -337,7 +337,7 @@ t(strpos($tm, '- Template address: in use https://raw.githubusercontent.com/exam
 t(strpos($rt('movedpad', 410), 'movedpad.xml (answers 410), current') !== false, 'report: a 410 is named as 410');
 $tb = $rt('mirrorbox', 200);
 t(preg_match('~- Template address: in use https://raw\.githubusercontent\.com/example/docker-templates/master/example/mirrorbox\.xml \(still answers\), current https://raw\.githubusercontent\.com/example/templates/main/mirrorbox\.xml \(Community Applications lists it; moved by the same author: same image name, example/mirrorbox; same GitHub account, example; same support link\)~', $tb) === 1, 'report, moved and the old one answers: both addresses, the same wording');
-t(strpos($rt('otherpad', 200), 'not the same author: another GitHub account: newuser (yours: olduser)') !== false, 'report, another account: named');
+t(strpos($rt('otherpad', 200), 'not shown to be the same author: another GitHub account: newuser (yours: olduser)') !== false, 'report, another account: named');
 $tg = $rt('gonepad', 404);
 t(strpos($tg, 'gonepad.xml (answers 404), no current address listed') !== false, 'report, gone with no template listed: the address in use and no current one');
 $nu = $aapp('movedpad', 404); foreach ($nu['findings'] as &$nf) if ($nf['kind'] === 'address') { unset($nf['author'], $nf['owner']); $nf['evidence'] = []; } unset($nf);
@@ -390,5 +390,16 @@ $fx = cs_upgrade_build("$W/tpl/my-mirrorbox.xml", ['url' => 'https://raw.githubu
 t((string)simplexml_load_string($fx['xml'])->TemplateURL === 'https://raw.githubusercontent.com/example/docker-templates/master/example/mirrorbox.xml' && !$fx['rows'], 'with no field answered there is no upgrade, so the address stays too');
 file_put_contents("$W/tpl/my-false.xml", str_replace('https://raw.githubusercontent.com/example/docker-templates/master/example/mirrorbox.xml', 'false', file_get_contents("$A/templates/my-mirrorbox.xml")));
 t((string)simplexml_load_string(cs_upgrade_build("$W/tpl/my-false.xml", $mtpl, $mops)['xml'])->TemplateURL === 'false', 'an address set to "false" stays');
+/* review round (CodeRabbit on a17248b): the parameter parser, Privileged=false, the pipes of cs_run, stop details by id */
+$keys = fn(string $x) => ($l = cs_param_list($x)) === null ? null : array_map(fn($o) => [$o['key'], $o['value']], $l);
+t($keys('--env "REGEX=\d+"') === [['--env REGEX', 'REGEX=\d+']] && $keys('--env "Q=\"x\""') === [['--env Q', 'Q="x"']], 'inside double quotes a backslash stays before other characters, and still escapes a quote');
+t($keys('--env-file /boot/config/envs/*.env') === null && $keys('-v /a/{b,c}:/d') === null && $keys('-e A=~/x') === null && $keys('-v ~/x:/x') === null, 'file name patterns, lists and a home folder are not compared');
+t($keys('--name x~1') === [['--name', 'x~1']] && $keys('--log-opt tag={{.Name}}') === [['--log-opt tag', 'tag={{.Name}}']], 'control: a ~ inside a word and {{.Name}} stay comparable');
+t(array_column($keys('--mount type=bind,src=/mnt/data,dst=/data --mount type=bind,source=/mnt/cache,target=/cache'), 0) === ['--mount /data', '--mount /cache'], 'two --mount options: one key per target');
+t($ms(['extra' => '--privileged=false'])['yours'] === false && $ms(['extra' => '--privileged=true'])['yours'] === true, '--privileged=false is not Privileged');
+file_put_contents("$W/noisy.sh", "#!/bin/sh\nhead -c 1048576 /dev/zero | tr '\\0' e >&2\necho done\n"); chmod("$W/noisy.sh", 0755);
+$t0 = microtime(true); [$rc, $o, $e] = cs_run(["$W/noisy.sh"], 10);
+t($rc === 0 && trim($o) === 'done' && strlen($e) === 1048576 && microtime(true) - $t0 < 5, 'cs_run: 1 MiB on stderr before stdout ends at once, both read');
+[$rc, $o, $e] = cs_run(["$W/noisy.sh"], 10, 1000); t(strlen($e) === 1000 && trim($o) === 'done', 'cs_run: each stream kept to its cap, the rest read and dropped');
 echo "$n tests, " . ($fail ? 'FAILED' : 'all passed') . "\n";
 exit($fail);

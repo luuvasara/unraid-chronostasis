@@ -7,7 +7,7 @@
   <!ENTITY pluginURL "&gitURL;/&name;.plg">
   <!ENTITY pkg       "&name;-&version;-x86_64-1.txz">
   <!ENTITY pkgURL    "&gitURL;/packages/&pkg;">
-  <!ENTITY md5       "b12932268b3360d0aac1dddd1ba38086">
+  <!ENTITY md5       "458466cddea15c68bd94fa6e5b34e4fa">
 ]>
 <!-- Compares saved Docker templates with Community Applications and helps upgrade them through Unraid's form.
      Bump &version; on EVERY change (YYYY.MM.DD plus an optional letter); build.sh fills in &md5; and makes CHANGELOG.md from <CHANGES>, the one place to write the changes.
@@ -35,6 +35,7 @@
 - Plugins tab: a plugin that asks for a deprecated plugin now says which command it needs (python3), whether this server has it and which plugin brings it, and links to the related Shared command finding.
 - Plugins tab: every shortened path or package name shows its full path on hover and on keyboard focus.
 - Plugins tab: texts name other findings by the tag and heading on the page, never by internal names.
+- Fix: Extra Parameters with a file name pattern (ex. --env-file /boot/config/envs/*.env), a {a,b} list or a ~ for a home folder are not compared, since the shell changes them; before, an upgrade could write the pattern back as a literal name. Two --mount options are told apart by their target, and a backslash inside double quotes stays where the shell keeps it, ex. "REGEX=\d+". --privileged=false counts as not Privileged.
 ###2026.12.11c
 - Fix: the Plugins tab wrote times as they were at the check: "next Thu 00:30" for a Timetable overlap and "54 min ago" for a flash write still said that two days later. The check now stores the time, and the page writes it out when you look, with its date and age, ex. "written Thu 2026-12-10 00:22 (42 h ago)". The header says how old the report is, and a report older than a day says that schedules, flash writes and plugins may have changed since. A report from an earlier version says its times are as they were at the check.
 - Fix: "schedule overlaps (from Timetable)" listed advice that is not an overlap, ex. "The array does not start by itself after a reboot", which names every job that needs the array. Only Timetable's overlap findings are counted now.

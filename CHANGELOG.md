@@ -21,6 +21,7 @@ Copied by the build from the <CHANGES> block of unraid-chronostasis.plg; edit th
 - Plugins tab: a plugin that asks for a deprecated plugin now says which command it needs (python3), whether this server has it and which plugin brings it, and links to the related Shared command finding.
 - Plugins tab: every shortened path or package name shows its full path on hover and on keyboard focus.
 - Plugins tab: texts name other findings by the tag and heading on the page, never by internal names.
+- Fix: Extra Parameters with a file name pattern (ex. --env-file /boot/config/envs/*.env), a {a,b} list or a ~ for a home folder are not compared, since the shell changes them; before, an upgrade could write the pattern back as a literal name. Two --mount options are told apart by their target, and a backslash inside double quotes stays where the shell keeps it, ex. "REGEX=\d+". --privileged=false counts as not Privileged.
 
 ## 2026.12.11c
 - Fix: the Plugins tab wrote times as they were at the check: "next Thu 00:30" for a Timetable overlap and "54 min ago" for a flash write still said that two days later. The check now stores the time, and the page writes it out when you look, with its date and age, ex. "written Thu 2026-12-10 00:22 (42 h ago)". The header says how old the report is, and a report older than a day says that schedules, flash writes and plugins may have changed since. A report from an earlier version says its times are as they were at the check.

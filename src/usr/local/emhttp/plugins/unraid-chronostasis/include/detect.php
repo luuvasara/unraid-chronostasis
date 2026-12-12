@@ -379,7 +379,7 @@ function cs_move_evidence(array $t, array $app): array {
 function cs_moderation_setting(string $txt, array $t, array $app): array {
   $words = cs_param_list((string)($t['extra'] ?? '')) ?? [];
   $has = fn(string $k, ?string $v = null) => (bool)array_filter($words, fn($o) => $o['key'] === $k && ($v === null || $o['value'] === $v));
-  if (preg_match('/\bprivileged\b/i', $txt)) { $set = 'Privileged'; $on = !empty($t['privileged']) || $has('--privileged'); $re = '/privileg/i'; }
+  if (preg_match('/\bprivileged\b/i', $txt)) { $set = 'Privileged'; $on = !empty($t['privileged']) || (bool)array_filter($words, fn($o) => $o['key'] === '--privileged' && !in_array(strtolower((string)$o['value']), ['false', '0'], true)); $re = '/privileg/i'; }
   elseif (preg_match('/\bhost network|network(ing)? (mode )?(of )?(the )?host\b|--net(work)?=host/i', $txt)) { $set = 'Host network'; $on = ($t['network'] ?? '') === 'host' || $has('--network', 'host'); $re = '/\bhost network|network.{0,20}\bhost\b/i'; }
   else return [];
   $why = '';

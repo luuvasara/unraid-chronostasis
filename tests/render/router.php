@@ -40,7 +40,7 @@ function nextBtn(){return document.getElementById('cs-next');}
 function n(){if(!q.length)return;var s=q[0];
 if(s.indexOf('find:')===0){if(document.getElementById('cs-walk').textContent.indexOf(s.slice(5))>=0)q.shift();else{var x=nextBtn();if(x)x.click();}}
 else if(s.indexOf('pick:')===0){var o=document.getElementById('cs-other'),m=document.getElementById('cs-pairshow');if(o){o.value=s.slice(5);o.dispatchEvent(new Event('change'));q.shift();}else if(s==='pick:not paired')q.shift();else if(m)m.click();}
-else if(s.indexOf('open:')===0){var h=[].filter.call(document.querySelectorAll('.cs-head[aria-expanded=false]'),function(b){return b.textContent.indexOf(s.slice(5))>=0;})[0];if(h){q.shift();h.click();}}
+else if(s.indexOf('open:')===0){var hs=[].filter.call(document.querySelectorAll('.cs-head'),function(b){return b.textContent.indexOf(s.slice(5))>=0;}),h=hs.filter(function(b){return b.getAttribute('aria-expanded')==='false';})[0];if(h){q.shift();h.click();}else if(hs.length)q.shift();}
 else{var e=document.querySelector(s);if(e){q.shift();e.click();}}
 setTimeout(n,120);}setTimeout(n,500);})();
 </script>

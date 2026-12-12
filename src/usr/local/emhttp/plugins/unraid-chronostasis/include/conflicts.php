@@ -787,7 +787,8 @@ final class CcScan
           $u = (string)($a['PluginURL'] ?? '');
           $p = basename($u, '.plg');
           if ($p !== $plg && in_array($p, $provs, true) && !$flag($a['Deprecated'] ?? false) && !$flag($a['Blacklist'] ?? false)
-              && (empty($a['MaxVer']) || $ver === '' || version_compare((string)$a['MaxVer'], $ver) >= 0))
+              && (empty($a['MaxVer']) || $ver === '' || version_compare((string)$a['MaxVer'], $ver) >= 0)
+              && (empty($a['DeprecatedMaxVer']) || $ver === '' || version_compare($ver, (string)$a['DeprecatedMaxVer'], '<=')))
             $today[$u] = self::clean($a['Name'] ?? $p, 80) . ' by ' . self::clean($a['Author'] ?? '', 60) . ' (' . self::clean($u, 300) . ')';
         }
         $others = array_values(array_diff($provs, [$plg]));

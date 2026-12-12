@@ -11,7 +11,7 @@
   var last = null, open = {}, openOthers = {}, timer = null;
   var walk = document.getElementById('cs-walk'), walkBtn = document.getElementById('cs-walkstart'), otherBtn = document.getElementById('cs-walkother');
   var pos = -1, walkOthers = false, picked = {}, mappings = [], chosen = {}, previewRun = 0, walkList = [], answers = {}, rejected = {}, away = {}, showPair = {}, seenRenames = {}, doneHere = {}, gone = [], resumed = false, restored = false;
-  var jobsEl = document.getElementById('cs-jobs'), jobs = {}, planApps = [], jobTimer = null, polling = false, pollFails = 0, pollNote = '', logOpen = {}, endView = 'hub', endPos = 0;
+  var jobsEl = document.getElementById('cs-jobs'), jobs = {}, planApps = [], jobTimer = null, polling = false, pollFails = 0, pollNote = '', logOpen = {}, expectJob = false, endView = 'hub', endPos = 0;
 
   /* what pressing a control does, keyed by its label; the unit test checks that every button label is here */
   var APPLY_ONLY = ' Nothing changes until you press Apply in Unraid\'s form.';
@@ -518,7 +518,7 @@
       if (evidence) box.appendChild(el('p', 'cs-evidence', evidence));
       var why = choices ? 'The template writes this default as ' + tpl.default + '. Unraid\'s form shows that as a list and selects the first choice when the value is not one of them.' : '';
       var off = choices && typeof raw === 'string' && choices.indexOf(raw) < 0;
-      if (f.kind === 'default' || f.defaultChanged) {
+      if ((f.kind === 'default' || f.defaultChanged) && !hidden) {
         box.appendChild(el('p', 'cs-muted', 'The template default is now ' + (f.default ? defaultText(f) : 'empty') + '. '
           + (off ? 'Upgrade keeps your value, but it is not one of the choices: in Unraid\'s form this field shows ' + choiceWord(choices[0]) + ', and Apply saves that. Pick the one you want in the form.'
                  : 'The value in old settings stays.')
@@ -860,7 +860,7 @@
       if (r.warn && r.warn.length) { if (w) w.close(); dropDialog(r.warn, function () { toForm(Object.assign({}, data, { confirmed: '1' }), onError); }); return; }
       if (!r.ok || !r.url) { if (w) w.close(); onError(r.error || 'Could not open Unraid\'s form.'); return; }
       if (w) w.location.href = r.url; else window.location.href = r.url;
-      pollJobs();
+      expectJob = true; pollJobs();
     });
   }
   var APPLY_FAILS = 'If Apply fails, Unraid will already have removed the container. That is how Unraid has implemented Apply.';
@@ -945,13 +945,15 @@
       logOpen[app] = d.open;
       if (!d.open || body.getAttribute('data-read')) return;
       body.setAttribute('data-read', '1'); body.textContent = 'Reading the log...';
+      /* a failed read is not remembered: closing and opening the box asks again */
+      var failed = function (why) { body.textContent = ''; body.removeAttribute('data-read'); body.appendChild(el('p', 'cs-issue', 'Could not read the log: ' + why + '. Close and open this box to try again.')); };
       post({ action: 'stoplog', app: app }).then(function (r) {
+        if (!r.ok || !Array.isArray(r.lines)) { failed(r.error || 'no answer'); return; }
         body.textContent = '';
-        if (!r.ok) { body.appendChild(el('p', 'cs-issue', 'Could not read the log: ' + (r.error || 'no answer'))); return; }
         if (!r.lines.length) { body.appendChild(el('p', 'cs-muted', 'The log is empty.')); return; }
         var pre = el('pre', 'cs-logtext', r.lines.join('\n')); pre.tabIndex = 0; pre.setAttribute('aria-label', 'Last lines of the log of ' + app); body.appendChild(pre);
         body.appendChild(el('p', 'cs-muted', 'Shown here only, never saved. Times are UTC, as Docker writes them.'));
-      });
+      }, function () { failed('no answer from the server'); });
     });
     parent.appendChild(d);
     if (logOpen[app]) d.open = true;
@@ -1110,6 +1112,7 @@
     return post({ action: 'jobs' }).then(function (r) {
       polling = false;
       if (!r.ok || !Array.isArray(r.jobs)) { pollTrouble(r.error || 'no answer'); return; }
+      expectJob = false;
       if (pollNote) { pollNote = ''; pollFails = 0; drawJobs(); }
       var before = jobs, now = {}, changed = false;
       r.jobs.forEach(function (j) { now[j.app] = j; });
@@ -1131,7 +1134,8 @@
   /* One failed ask must not stop the asking: the card would stand still while the container changes. */
   function pollTrouble(why) {
     pollFails++;
-    var busy = Object.keys(jobs).some(function (k) { return /^(form|working|failed)$/.test(jobs[k].phase || ''); });
+    /* expectJob: a form was just opened and no answer has listed its job yet */
+    var busy = expectJob || Object.keys(jobs).some(function (k) { return /^(form|working|failed)$/.test(jobs[k].phase || ''); });
     if (!busy) return;
     var wait = Math.min(60, 4 * pollFails);
     pollNote = 'Could not ask the server how the upgrade stands (' + why + '). Asking again in ' + wait + ' seconds; what is shown below is from the last answer.';

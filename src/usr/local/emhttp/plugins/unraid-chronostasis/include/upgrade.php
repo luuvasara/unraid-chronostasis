@@ -20,13 +20,25 @@ function cs_saved_file(array $a): ?string {
   return cs_inside(rtrim(cs_path('templates'), '/') . "/$f", cs_path('templates'));
 }
 
-/* [exit code, stdout, stderr]. rc 127 when the command cannot run. */
-function cs_run(array $cmd, int $timeout = 20): array {
+/* [exit code, stdout, stderr]. rc 127 when the command cannot run. Both streams are read as they come: read one after
+ * the other, a command that fills the second pipe first would wait for the timeout. Each keeps its first $cap bytes;
+ * the rest is read and dropped, so the command can end. */
+function cs_run(array $cmd, int $timeout = 20, int $cap = 4194304): array {
   $p = @proc_open(array_merge(['timeout', (string)$timeout], $cmd), [0 => ['file', '/dev/null', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
   if (!is_resource($p)) return [127, '', ''];
-  $o = (string)stream_get_contents($pipes[1]); $e = (string)stream_get_contents($pipes[2]);
-  fclose($pipes[1]); fclose($pipes[2]);
-  return [proc_close($p), $o, $e];
+  $buf = [1 => '', 2 => '']; $open = [1 => $pipes[1], 2 => $pipes[2]];
+  foreach ($open as $s) stream_set_blocking($s, false);
+  while ($open) {
+    $r = array_values($open); $w = null; $x = null;
+    if (@stream_select($r, $w, $x, $timeout + 5) === false) break;
+    foreach ($open as $k => $s) {
+      $c = fread($s, 65536);
+      if (is_string($c) && $c !== '' && strlen($buf[$k]) < $cap) $buf[$k] .= substr($c, 0, $cap - strlen($buf[$k]));
+      if (feof($s)) { fclose($s); unset($open[$k]); }
+    }
+  }
+  foreach ($open as $s) fclose($s);
+  return [proc_close($p), $buf[1], $buf[2]];
 }
 function cs_docker(): string { return getenv('CS_DOCKER') ?: 'docker'; }
 /* The container, read field by field: a full inspect would hold every value. null: no such container. */
@@ -48,6 +60,7 @@ function cs_docker_time(string $t): ?int { $u = strtotime(preg_replace('/\.\d+Z$
 /* Why a container stopped: its exit code, whether the kernel killed it for memory, and when. Numbers only: Docker's
  * error text can repeat the extra parameters, so it goes to the error file in RAM (cs_job_step), not here. */
 function cs_stop_details(string $name): ?array {
+  if ($name === '') return null;
   [$rc, $o] = cs_run([cs_docker(), 'inspect', '--type', 'container', '--format', '{{.State.ExitCode}}|{{.State.FinishedAt}}|{{.State.OOMKilled}}|{{.State.Error}}', $name]);
   if ($rc !== 0) return null;
   $p = explode('|', trim($o), 4);
@@ -272,7 +285,7 @@ function cs_upgrade_build(string $savedFile, array $tpl, array $ops): ?array {
       }
     }
   }
-  if (!empty($ops['address']) && ($rows || $ops['includes'] || $ops['renames'] || !empty($ops['addressAsked'])) && cs_http_url($cur) !== '' && strtolower($was) !== 'false' && cs_url_key($was) !== cs_url_key($cur)) {
+  if (!empty($ops['address']) && ($rows || $ops['includes'] || $ops['renames'] || !empty($ops['addressAsked'])) && cs_http_url($cur) !== '' && strtolower($was) !== 'false' && cs_http_url($was) !== cs_http_url($cur)) {
     foreach (['TemplateURL' => $cur, 'Icon' => cs_http_url($tpl['icon'] ?? '')] as $tag => $v) {
       if ($v === '') continue;
       if (!isset($el[$tag])) { $el[$tag] = $d->createElement($tag); $d->documentElement->appendChild($el[$tag]); }
@@ -597,7 +610,7 @@ function cs_job_step(array &$j, string $app): void {
   if ($state === 'unchanged') $settled = time() - $wrote >= 8 * cs_settle('CS_SETTLE', CS_SETTLE);
   if (!$settled) { if ($phase === 'form') $j['phase'] = 'working'; return; }
   $key = "$stamp|$id";
-  $d = $state === 'stopped' || $state === 'created' ? cs_stop_details($app) : null;
+  $d = $state === 'stopped' || $state === 'created' ? cs_stop_details($id) : null;
   /* a container that stopped can be started again: what is known about this stop, for the card and the history line */
   if ($state === 'stopped' || $state === 'created')
     $j['fail'] = ['id' => $id, 'stamp' => $stamp, 'attempt' => ($j['attempt'] ?? '') === 'old' ? 'old' : 'upgraded',

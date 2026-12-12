@@ -72,7 +72,7 @@ function cs_share_address(array $a, array $f): string {
   if ($f['key'] === 'missing') return 'the template in use has no address' . ($cur !== '' ? ', current ' . $cur : '');
   $clean = fn(array $l) => implode('; ', array_map(fn($e) => preg_replace_callback('~(?<=, |: |\(yours: )([^ ,()]+)~', fn($m) => cs_safe_image($m[1]), (string)$e), $l));
   $who = ($f['author'] ?? '') === 'same' ? 'moved by the same author: ' . $clean($f['evidence'] ?? [])
-    : (($f['author'] ?? '') === 'other' ? 'not the same author: ' . $clean($f['differs'] ?? []) : '');
+    : (($f['author'] ?? '') === 'other' ? 'not shown to be the same author: ' . $clean($f['differs'] ?? []) : '');
   $http = (int)($f['http'] ?? 0) ?: 404;
   if ($f['key'] === 'dead') return 'in use ' . $old . ' (answers ' . $http . '), ' . ($cur !== ''
     ? 'current ' . $cur . ' (Community Applications lists it; ' . (($f['author'] ?? '') === 'same' ? 'the same author moved the file: ' . $clean($f['evidence'] ?? []) : 'the file moved' . ($who !== '' ? '; ' . $who : '')) . ')' : 'no current address listed');
