@@ -59,8 +59,11 @@ function cs_host_ips(string $host, ?callable $resolve = null): array {
  * address as written is still checked (CS_TEST_DNS answers for it). */
 function cs_http_handle(string $url, array $opts) {
   $u = preg_match('~[\x00-\x20\x7f\\\\]~', $url) ? false : parse_url($url);
+  /* a host is an address in its usual form or a name whose last part starts with a letter: 2130706433, 0x7f.1 or
+     127.1 are addresses to curl and the resolver alike, and a trailing dot would slip past CURLOPT_RESOLVE */
   if (!is_array($u) || !in_array(strtolower($u['scheme'] ?? ''), ['http', 'https'], true) || isset($u['user']) || isset($u['pass'])
-      || !preg_match('~^([A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.?|\[[0-9A-Fa-f:.]+\])$~', $u['host'] ?? '')) return 'none';
+      || !(filter_var($u['host'] ?? '', FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) || preg_match('~^\[[0-9A-Fa-f:.]+\]$~', $u['host'] ?? '')
+           || preg_match('~^([A-Za-z0-9-]+\.)*[A-Za-z][A-Za-z0-9-]*$~', $u['host'] ?? ''))) return 'none';
   /* curl gets the address put together from the parts checked here, so it cannot read another host out of it */
   $url = strtolower($u['scheme']) . '://' . $u['host'] . (isset($u['port']) ? ':' . $u['port'] : '') . ($u['path'] ?? '/') . (isset($u['query']) ? '?' . $u['query'] : '');
   $all = cs_host_ips($u['host']);

@@ -651,7 +651,7 @@ function cs_diagnosis(array $a, array $f): string {
       if ($f['key'] === 'dead') return (($f['feed'] ?? '') !== '' ? 'The file at the address in old settings is gone (' . $code . ').' . ($moved ?: ' Community Applications lists this template at another address now.' . $account)
                                                              : 'The address in old settings answers ' . $code . ', and Community Applications lists no template for this image.') . $runs;
       if ($f['key'] === 'other') return ($moved ? 'The address in old settings ' . (!empty($f['answers']) ? 'still answers, but it ' : '') . 'is not the one Community Applications lists.' . $moved : 'Community Applications lists this template at another address.' . $account) . $runs;
-      if ($f['key'] === 'local') return 'The template address in old settings points to a local address (this server or your own network), directly or through a redirect, so Chronostasis does not ask it: an address a template sets is only asked when it is public, so a template cannot make your server open pages in your own network.'
+      if ($f['key'] === 'local') return 'Chronostasis asks a template address only when it is public: a template sets its own address, so this keeps a template from making your server open pages in your own network, ex. a router or this server\'s webGUI.'
         . (($f['feed'] ?? '') !== '' && cs_url_key((string)$f['feed']) !== cs_url_key((string)($f['saved'] ?? '')) ? ' Community Applications lists this template at another address.' : '') . $runs;
       return 'Old settings have no template address, so it can only be matched by its image.' . $runs;
     case 'param':

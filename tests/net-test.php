@@ -64,18 +64,24 @@ $st = cs_http_status(["$R/loop", "$R/to-file", "$R/to-userinfo"]); $fl = cs_http
 t(($st["$R/loop"] ?? null) === 302 && !$fl['files'], 'a redirect loop stops after ' . CS_HTTP_HOPS . ' hops');
 t(!isset($st["$R/to-file"]) && !isset($st["$R/to-userinfo"]) && !$fl['local'], 'file:// and user-name redirects are not followed, and are not called local');
 /* addresses that are not http(s) or do not parse the same everywhere */
+/* host forms that curl reads as an address (2130706433 is 127.0.0.1) or that slip past the pin (a trailing dot): refused
+   even when the resolver gives a public answer for them */
+putenv('CS_TEST_DNS=' . getenv('CS_TEST_DNS') . ',2130706433=185.199.108.133,0x7f.1=185.199.108.133,127.1=185.199.108.133,017700000001=185.199.108.133,raw.githubusercontent.com.=185.199.108.133');
 foreach (['file:///etc/passwd', 'ftp://raw.githubusercontent.com/x', 'gopher://127.0.0.1:6379/', "https://x:y@$R/ok.xml", 'https://raw.githubusercontent.com\\@127.0.0.1/',
+          'http://2130706433/', 'http://0x7f.1/', 'http://127.1/', 'http://017700000001/', 'https://raw.githubusercontent.com./ok.xml',
           "https://raw.githubusercontent.com /ok.xml", "https://raw.githubusercontent.com\t@127.0.0.1/", 'http://nowhere.example/', 'https:///ok.xml'] as $u)
   t(cs_http_handle($u, []) === 'none', 'not asked: ' . addcslashes($u, "\t"));
 t($inside() === '', 'the inside server got no request at all');
 
-/* control: the code before this check reaches the inside server (so the counter above can fail). The old functions come
- * from this repository's own git history and are loaded with eval under another name: test code, never shipped. */
+/* control: the code before this check reaches the inside server (so the counter above can fail). The old functions are
+ * kept as they were in git (tests/fixtures/net/old-*.php) and loaded under another name: test code, never shipped. */
 $old = function (string $rev, string $fn) use ($H) {
-  $src = shell_exec('git -C ' . escapeshellarg($H) . " show $rev:src/usr/local/emhttp/plugins/unraid-chronostasis/scripts/check.php");
-  if (!preg_match('~\nfunction ' . $fn . '\(array \$urls\): array \{.*?\n\}\n~s', (string)$src, $m)) return null;
-  eval(str_replace("function $fn(", "function old_{$fn}_" . substr($rev, 0, 7) . '(', $m[0]));
-  return 'old_' . $fn . '_' . substr($rev, 0, 7);
+  $src = (string)@file_get_contents("$H/tests/fixtures/net/old-$fn-$rev.php");
+  $name = "old_{$fn}_$rev";
+  if (strpos($src, "\nfunction $fn(array \$urls): array {") === false) return null;
+  file_put_contents($tmp = $GLOBALS['W'] . "/$name.php", str_replace("\nfunction $fn(", "\nfunction $name(", $src));
+  require $tmp;
+  return $name;
 };
 $f1 = $old('895740d', 'http_status'); $f2 = $old('b215dfa', 'template_files');
 if ($f1 && $f2) {
@@ -95,7 +101,7 @@ $fl = $addr(CS_HTTP_LOCAL); $fo = $addr(200);
 t(count($fo) === 1 && $fo[0]['key'] === 'other', 'control: a public address that answers is an address difference "other"');
 t(count($fl) === 1 && $fl[0]['key'] === 'local' && empty($fl[0]['answers']), 'a local address is the finding "local", not "still answers"');
 $why = $fl ? cs_diagnosis(cs_app($tpl, $idx, CS_HTTP_LOCAL), $fl[0]) : '';
-t(strpos($why, 'points to a local address') !== false && strpos($why, 'does not ask it') !== false && strpos($why, 'only asked when it is public') !== false, 'why: says it was not asked, and why: ' . $why);
+t(strpos($why, 'only when it is public') !== false && strpos($why, 'open pages in your own network') !== false && strpos($why, 'another address') !== false, 'why: says it was not asked, and why: ' . $why);
 $share = $fl ? cs_share_address(cs_app($tpl, $idx, CS_HTTP_LOCAL), $fl[0]) : '';
 t(strpos($share, '(a local address, not asked)') !== false, 'shared text: ' . $share);
 t(cs_url_state(['url' => 'https://raw.githubusercontent.com/x'] + $tpl, null, CS_HTTP_LOCAL) === 'local', 'cs_url_state: local before any feed match');
@@ -107,6 +113,11 @@ if (getenv('CS_NET_LIVE')) {
   $st = cs_http_status([$u]); $fl = cs_http_files([$u], 512 << 10);
   t(($st[$u] ?? null) === 200 && strpos($fl['files'][$u] ?? '', '<Container') !== false, 'live: raw.githubusercontent.com answers 200 with the template, its address pinned');
   t(cs_public_ips('raw.githubusercontent.com') !== [], 'live: raw.githubusercontent.com has public addresses only');
+  /* the pin: a name no DNS knows, answered here with an address of raw.githubusercontent.com; curl reaches that server
+     only through CURLOPT_RESOLVE (without it: no answer, curl error 6, could not resolve) */
+  putenv('CS_TEST_DNS=pinned.invalid=' . cs_host_ips('raw.githubusercontent.com')[0]);
+  $st = cs_http_status(['http://pinned.invalid/']);
+  t(($st['http://pinned.invalid/'] ?? 0) > 0, 'live: curl connects to the checked address, not its own DNS answer (status ' . ($st['http://pinned.invalid/'] ?? 'none') . ')');
 }
 echo "$n tests, " . ($fail ? 'FAILED' : 'all passed') . "\n";
 exit($fail);
