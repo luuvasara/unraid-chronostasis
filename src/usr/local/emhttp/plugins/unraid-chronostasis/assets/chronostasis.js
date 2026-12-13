@@ -148,7 +148,7 @@
   var ADDRESS_UPGRADE = 'An upgrade of this app puts the current address and icon in the upgraded settings.';
   var IMAGE_UPGRADE = 'Upgrade keeps your image unless you answer Use the template\'s image.';
   var ADDRESS_LOCAL = 'The template address in your settings points to a local address (this server or your own network), directly or through a redirect, so Chronostasis does not ask it.';
-  var ADDRESS_LOCAL_WHY = 'If you set this address yourself, ex. a template you keep on a server in your own network, nothing is wrong: Chronostasis only leaves it unasked.';
+  var ADDRESS_LOCAL_WHY = 'If you set this address yourself, ex. a template you keep on a server in your own network, this is as it should be: Chronostasis only leaves it unasked.';
   function goneCode(f) { return 'gone (' + (f.http || 404) + ')'; }
   function addressKey(f) { return f.key === 'dead' && !f.feed ? 'gone' : f.key; }
   /* include/detect.php cs_move_evidence(): the same image name and the same GitHub account or support link */
