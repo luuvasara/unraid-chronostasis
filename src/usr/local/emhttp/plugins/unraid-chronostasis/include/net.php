@@ -29,6 +29,21 @@ function cs_ip_public(string $ip): bool {
   }
   return true;
 }
+/* Is $ip an address of this server itself, ex. a public address on one of its interfaces, where the webGUI answers too.
+ * CS_TEST_OWN_IPS="ip,ip" stands in for the interfaces in the tests. */
+function cs_ip_own(string $ip): bool {
+  static $own = null, $from = null;
+  $t = getenv('CS_TEST_OWN_IPS');
+  if ($own === null || $from !== $t) {
+    $own = []; $from = $t;
+    if ($t !== false) $list = array_filter(explode(',', $t));
+    else { $list = []; foreach ((function_exists('net_get_interfaces') ? @net_get_interfaces() : []) ?: [] as $if) foreach ($if['unicast'] ?? [] as $u) if (!empty($u['address'])) $list[] = $u['address']; }
+    foreach ($list as $a) if (($b = @inet_pton(explode('%', $a)[0])) !== false) $own[$b] = true;
+  }
+  $b = @inet_pton(trim($ip, '[]'));
+  if ($b !== false && strlen($b) === 16 && substr($b, 0, 12) === str_repeat("\0", 10) . "\xff\xff") $b = substr($b, 12);
+  return $b !== false && isset($own[$b]);
+}
 /* Addresses of a host name, IPv4 and IPv6. CS_TEST_DNS="name=ip,name=ip" answers for the tests, without DNS. */
 function cs_resolve(string $host): array {
   if (($t = getenv('CS_TEST_DNS')) !== false && $t !== '') {
@@ -44,7 +59,7 @@ function cs_resolve(string $host): array {
  * that points one address inside is refused as a whole. $resolve exists for the tests. */
 function cs_public_ips(string $host, ?callable $resolve = null): array {
   $ips = cs_host_ips($host, $resolve);
-  foreach ($ips as $ip) if (!cs_ip_public((string)$ip)) return [];
+  foreach ($ips as $ip) if (!cs_ip_public((string)$ip) || cs_ip_own((string)$ip)) return [];
   return $ips;
 }
 /* The addresses of a host: itself when it is an address, else what DNS answers */

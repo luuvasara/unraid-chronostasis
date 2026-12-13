@@ -21,6 +21,11 @@ foreach (['140.82.113.33', '185.199.108.133', '8.8.8.8', '100.63.255.255', '100.
   t(cs_ip_public($ip), "public: $ip");
 t(cs_public_ips('evil.example', fn($h) => ['140.82.113.33', '10.20.30.40']) === [], 'a name with any address inside is refused as a whole');
 t(cs_public_ips('ok.example', fn($h) => ['140.82.113.33']) === ['140.82.113.33'], 'a name with public addresses keeps them');
+putenv('CS_TEST_OWN_IPS=203.0.114.7,2a01:4f8::7');
+t(cs_public_ips('203.0.114.7') === [] && cs_public_ips('[2a01:4f8::7]') === [] && cs_public_ips('::ffff:203.0.114.7') === [] && cs_public_ips('me.example', fn($h) => ['203.0.114.7']) === [], 'a public address of this server itself (its interfaces) is refused');
+t(cs_public_ips('203.0.114.8') === ['203.0.114.8'], 'control: the next public address is not');
+putenv('CS_TEST_OWN_IPS');
+t(cs_ip_own('127.0.0.1'), 'the real interfaces are read (127.0.0.1 is one of them)');
 
 /* the two stand-ins */
 $pub = 18861; $in = 18862; $hits = "$W/hits.txt"; touch($hits); $pids = [];

@@ -111,5 +111,28 @@ $r = ['apps' => [$app('canaryshell'), $app('cmdpad')]];
 $s = cs_share_text($r, [], [], '2026.12.13a', '7.4.0');
 t(strpos($s, '- Extra Parameters: old settings use the shell, not compared') !== false && strpos($s, '- Post Arguments: the template sets --log-level, old settings do not') !== false && strpos($s, 'example.id') === false, 'copy text: both kinds, no word of yours');
 
+/* CodeRabbit round of 2026-12-13 (cr5), each input as reported */
+$pf = fn(string $saved, string $tpl, string $w) => cs_param_findings($saved, $tpl, $w);
+$c = $pf('', '-eAPI_KEY=canary', 'extra');
+t(count($c) === 1 && $c[0]['label'] === '--env API_KEY' && strpos(json_encode(array_diff_key($c[0], ['words' => 1])), 'canary') === false, 'compact -eAPI_KEY=canary: keyed by the name, the value in no shown field (words stay for the upgrade, as for --env)');
+$c = $pf('--env API_KEY=other', '-eAPI_KEY=canary', 'extra');
+t(count($c) === 1 && $c[0]['action'] === 'replace' && strpos(json_encode(array_diff_key($c[0], ['words' => 1])), 'canary') === false, 'compact and long -e of one name are the same option');
+$c = $pf('a $(b)', '--token=canary --tmpfs=/run', 'extra');
+t(count($c) === 1 && $c[0]['refused'] === 'shell' && $c[0]['template'] === '--token=(hidden) --tmpfs=/run', 'shell-refused card: the template\'s secret-like value hidden, the rest readable');
+$c = $pf('program', 'program --restart=always', 'post');
+t(count($c) === 1 && !isset($c[0]['note']) && ($pf('', '--restart=always', 'extra')[0]['note'] ?? '') !== '', 'Docker\'s note only for Extra Parameters, not for a program\'s --restart');
+$c = array_column($pf('server --verbose run', 'server --verbose stop --cache=on', 'post'), null, 'label');
+t(($c['--verbose']['refused'] ?? '') === 'words' && ($c['--verbose']['action'] ?? 'x') === '' && ($c['--cache']['action'] ?? '') === 'add', 'Post Arguments: a value that may be the next command is not replaced; a new --cache=on is still added');
+t(strpos(cs_diagnosis(['name' => 'x'], $c['--verbose'] + ['kind' => 'param']), 'can\'t tell an option\'s value from the program\'s own words') !== false, 'why: says why no change is offered');
+$c = $pf('grep -i -- pattern /input', 'grep -i -n -- pattern /input', 'post');
+t(count($c) === 1 && $c[0]['refused'] === 'words' && $c[0]['action'] === '', 'Post Arguments with -- : nothing is put after the end of the options');
+$c = $pf('server --log-level warn', 'server --log-level=info', 'post');
+t(count($c) === 1 && $c[0]['refused'] === 'words', 'control for two words: yours written with a separate value is not replaced either');
+$c = $pf('server --log-level=warn', 'server --log-level=info', 'post');
+t(count($c) === 1 && $c[0]['action'] === 'replace', 'control: both written --opt=value can be replaced');
+$f = $pf('', '--tmpfs=/run', 'extra')[0];
+t(cs_param_reason('<Container><Changes>- Add --tmpfs=/run and --token=canary' . "\n" . '- Add --tmpfs=/run so it starts</Changes></Container>', '', $f) === ['reason' => 'Add --tmpfs=/run so it starts', 'reasonFrom' => 'changes'], 'reason: a change-log line naming a secret-like option is skipped, the next one used');
+t(cs_param_reason('', 'Needs --tmpfs=/run with API_KEY=x.', $f) === [], 'reason: a description sentence naming a secret-like variable is not used');
+
 echo "$n tests, " . ($fail ? 'FAILED' : 'all passed') . "\n";
 exit($fail);

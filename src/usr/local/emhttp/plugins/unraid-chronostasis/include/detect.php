@@ -420,13 +420,19 @@ function cs_param_findings(string $saved, string $tpl, string $where = 'extra'):
   if (!$opts) return [];
   $mine = cs_param_list($saved);
   if ($mine === null) {
-    $text = implode(' ', array_map(fn($o) => implode(' ', array_map('cs_shell_word', $o['words'])), $opts));
+    /* the template's words, each secret-like value as (hidden), as on every other card */
+    $text = implode(' ', array_map(fn($o) => (function ($t) use ($o) { return cs_param_secret($o) ? cs_param_shown($t) : $t; })(implode(' ', array_map('cs_shell_word', $o['words']))), $opts));
     return [cs_finding('param', $pre . '*', $label, "$where|shell|$text", ['where' => $where, 'template' => $text, 'had' => false, 'action' => '', 'refused' => 'shell'])];
   }
   $have = [];
   foreach ($mine as $o) if ($o['key'] !== '' && !array_key_exists($o['key'], $have)) $have[$o['key']] = cs_param_value($o);
   $cmd = fn(array $l) => array_merge(...array_map(fn($o) => $o['words'], array_values(array_filter($l, fn($o) => $o['key'] === ''))) ?: [[]]);
   $sameCommand = $where !== 'post' || $cmd($mine) === $cmd($theirs);
+  /* Post Arguments: after a bare -- every word is a plain word to the program, so an option put at the end would not be
+     read as one; and the word after an option may be its value or the program's next word (server --verbose run), so
+     an option written with its value as a separate word is not replaced */
+  $endMark = $where === 'post' && in_array(['--'], array_map(fn($o) => $o['words'], array_merge($mine, $theirs)), true);
+  $twoWords = fn(string $k) => $where === 'post' && (bool)array_filter(array_merge($mine, $theirs), fn($o) => $o['key'] === $k && count($o['words']) > 1);
   $out = []; $seen = [];
   foreach ($opts as $o) {
     $k = $o['key'];
@@ -436,9 +442,11 @@ function cs_param_findings(string $saved, string $tpl, string $where = 'extra'):
     $text = implode(' ', array_map('cs_shell_word', $o['words']));
     /* a secret-like value is never shown, not even the template's example */
     if (cs_param_secret($o)) $text = cs_param_shown($text);
-    $note = CS_PARAM_NOTES[cs_param_name($k)] ?? null;
+    /* Docker's notes are about Docker's options: in Post Arguments the program reads --restart, not Docker */
+    $note = $where === 'extra' ? (CS_PARAM_NOTES[cs_param_name($k)] ?? null) : null;
+    $refused = !$sameCommand ? 'command' : ($endMark || ($had && $twoWords($k)) ? 'words' : '');
     $out[] = cs_finding('param', $pre . $k, $k, ($where === 'extra' ? '' : "$where|") . $text, ['where' => $where, 'template' => $text, 'words' => $o['words'], 'had' => $had,
-      'action' => $sameCommand ? ($had ? 'replace' : 'add') : '', 'refused' => $sameCommand ? '' : 'command', 'secret' => cs_param_secret($o)]
+      'action' => $refused === '' ? ($had ? 'replace' : 'add') : '', 'refused' => $refused, 'secret' => cs_param_secret($o)]
       + ($note ? ['note' => $note[0], 'noteSource' => $note[1]] : []));
   }
   return $out;
@@ -462,6 +470,8 @@ function cs_param_reason(string $xml, string $overview, array $f): array {
   // a secret-like option is never shown, so neither is a line that could quote its value
   if ($name === '' || $name === '--' || !empty($f['refused']) || !empty($f['secret'])) return [];
   $hit = function (string $line) use ($name, $words, $f): bool {
+    /* a line that names a secret-like option or variable (ex. --token=..., API_KEY=...) could quote a value: not shown */
+    foreach (preg_split('/[^A-Za-z0-9_.-]+/', $line) as $tok) if ($tok !== '' && cs_secret_name(ltrim($tok, '-'))) return false;
     if (stripos($line, (string)($f['template'] ?? "\0")) !== false) return true;
     if ($words && stripos($line, implode(' ', $words)) !== false) return true;
     return preg_match('/(^|[\s"\'`(])' . preg_quote($name, '/') . '([\s=:"\'`),.]|$)/', $line) === 1;
@@ -667,6 +677,8 @@ function cs_diagnosis(array $a, array $f): string {
       if (empty($f['had'])) $t .= ' Chronostasis can\'t tell whether the template added this after you installed the app or you took it out: the template history index records fields, not ' . $where . '. The Template history link shows when the template changed.';
       if (($f['refused'] ?? '') === 'command')
         return $t . ' Your Post Arguments start with other words than the template\'s (the command the container runs), so adding an option could change what runs: Chronostasis offers no change here. Compare the two in Unraid\'s form if you want the template\'s.';
+      if (($f['refused'] ?? '') === 'words')
+        return $t . ' In Post Arguments Chronostasis can\'t tell an option\'s value from the program\'s own words here (a -- that ends the options, or a word after the option that may be its value or the next command, ex. server --verbose run), so it offers no change. Compare the two in Unraid\'s form if you want the template\'s.';
       if (($f['action'] ?? '') === 'add') return $t . ' Add to ' . $where . ' puts only these words at the end of yours; your own words stay as they are. Nothing changes until you press Apply in Unraid\'s form, which recreates the container with them.';
       return $t . ' Upgrade keeps yours unless you answer that it should take the template\'s.';
     case 'moderation':

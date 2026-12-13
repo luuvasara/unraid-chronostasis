@@ -160,6 +160,8 @@ function cs_param_list(string $s): ?array {
     if ($a === '' || $a[0] !== '-' || $a === '-' || $a === '--') { $out[] = ['key' => '', 'value' => null, 'words' => [$a]]; continue; }
     $eq = strpos($a, '=');
     if ($eq !== false && strncmp($a, '--', 2) === 0) { $name = substr($a, 0, $eq); $val = substr($a, $eq + 1); $words = [$a]; }
+    /* -eNAME=value and -lNAME=value in one word: Docker reads them as -e NAME=value; the key is the name, never the value */
+    elseif (preg_match('/^-[el][A-Za-z_][A-Za-z0-9_.]*=/', $a)) { $name = substr($a, 0, 2); $val = substr($a, 2); $words = [$a]; }
     elseif (in_array($a, CS_PARAM_FLAGS, true) || $i + 1 >= $n || ($w[$i + 1] !== '' && $w[$i + 1][0] === '-')) { $name = $a; $val = null; $words = [$a]; }
     else { $name = $a; $val = $w[++$i]; $words = [$a, $val]; }
     $name = CS_PARAM_ALIAS[$name] ?? $name;
