@@ -4,6 +4,13 @@ $theme = getenv('THEME') ?: 'black';
 $webroot = getenv('WEBROOT');
 $plug = "$webroot/plugins/unraid-chronostasis";
 $uri = parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH);
+/* test only: CS_TEST_FAILJOBS names a file holding N; the job list answers N times, then once with an error, as a server
+   that did not answer would (the page then shows its "Could not ask" note), then normally again */
+if (($ft = getenv('CS_TEST_FAILJOBS')) && is_file($ft) && $uri === '/plugins/unraid-chronostasis/include/action.php' && ($_POST['action'] ?? '') === 'jobs') {
+  $left = (int)file_get_contents($ft);
+  if ($left > 0) file_put_contents($ft, (string)($left - 1));
+  else { unlink($ft); http_response_code(500); header('Content-Type: application/json'); echo '{"ok":false,"error":"test: no answer"}'; return true; }
+}
 if (preg_match('~^/plugins/unraid-chronostasis/include/(status|action)\.php$~', $uri, $m)) { require "$plug/include/{$m[1]}.php"; return true; }
 if ($uri === '/axe.min.js' && getenv('AXE_JS')) { header('Content-Type: text/javascript'); readfile(getenv('AXE_JS')); return true; }
 if (strpos($uri, '/plugins/') === 0 || strpos($uri, '/webGui/') === 0) return false;
@@ -34,12 +41,14 @@ window.addEventListener('load', function () {
 <?php endif; ?>
 <?php if (isset($_GET['do'])): ?>
 <script>/* test only: steps of ?do=, one a beat. A selector clicks; find:TEXT presses Next until the walkthrough shows
-   TEXT; pick:VALUE chooses in the pairing list; open:NAME opens the app whose row names NAME. */
+   TEXT; pick:VALUE chooses in the pairing list; open:NAME opens the app whose row names NAME; see:TEXT waits until the page
+   shows TEXT. */
 (function(){var q=<?=json_encode(explode(',', (string)$_GET['do']))?>;
 function nextBtn(){return document.getElementById('cs-next');}
 function n(){if(!q.length)return;var s=q[0];
 if(s.indexOf('find:')===0){if(document.getElementById('cs-walk').textContent.indexOf(s.slice(5))>=0)q.shift();else{var x=nextBtn();if(x)x.click();}}
 else if(s.indexOf('pick:')===0){var o=document.getElementById('cs-other'),m=document.getElementById('cs-pairshow');if(o){o.value=s.slice(5);o.dispatchEvent(new Event('change'));q.shift();}else if(s==='pick:not paired')q.shift();else if(m)m.click();}
+else if(s.indexOf('see:')===0){if(document.body.textContent.indexOf(s.slice(4))>=0)q.shift();}
 else if(s.indexOf('open:')===0){var hs=[].filter.call(document.querySelectorAll('.cs-head'),function(b){return b.textContent.indexOf(s.slice(5))>=0;}),h=hs.filter(function(b){return b.getAttribute('aria-expanded')==='false';})[0];if(h){q.shift();h.click();}else if(hs.length)q.shift();}
 else{var e=document.querySelector(s);if(e){q.shift();e.click();}}
 setTimeout(n,120);}setTimeout(n,500);})();

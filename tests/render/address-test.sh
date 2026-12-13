@@ -22,7 +22,7 @@ for _ in $(seq 1 50); do curl -s -o /dev/null "http://127.0.0.1:$SITE/" && break
 CS_TEST_DNS=raw.githubusercontent.com=185.199.108.133 CS_URLCHECK_BASE="https://raw.githubusercontent.com/=http://127.0.0.1:$SITE/" CS_TEMPLATES=$R/tpl CS_FCPFEED=$F/feed.json CS_CACHE=$R/cache CS_RUN=$R/run CS_DOCKER=/bin/false \
   CS_NO_REGISTRYCHECK=1 php "$P/scripts/check.php" >"$W/check.log" 2>&1 || { echo "FAIL check.php: $(tail -3 "$W/check.log")"; exit 1; }
 env THEME=black WEBROOT="$WR" WEBGUI= CS_VARINI="$R/var.ini" CS_TEMPLATES="$R/tpl" CS_CACHE="$R/cache" CS_RUN="$R/run" CS_CONFIG="$R/config" \
-  CS_DOCKER="$HERE/tests/render/fake-docker.sh" CS_FAKE_DOCKER="$R/fake" CS_SETTLE=0 CS_UP=0 CS_SCRIPT=/bin/true CS_PLUGIN_VERSION=2026.11.05 CS_UNRAID_VERSION=7.3.4 \
+  CS_DOCKER="$HERE/tests/render/fake-docker.sh" CS_FAKE_DOCKER="$R/fake" CS_SETTLE=0 CS_UP=0 CS_SCRIPT=/bin/true CS_PLUGIN_VERSION=2026.11.05 CS_UNRAID_VERSION=7.3.4 CS_TEST_FAILJOBS="$R/failjobs" \
   php -S 127.0.0.1:"$PORT" -t "$WR" "$HERE/tests/render/router.php" >"$R/php.log" 2>&1 & PIDS+=($!)
 SRV=$!   # the page's server: its PHP writes the job list as <file>.<this pid> first (cs_write_json)
 for _ in $(seq 1 50); do curl -s -o /dev/null "http://127.0.0.1:$PORT/" && break; sleep 0.1; done
@@ -73,7 +73,8 @@ for t in "$T" "$G1" "$G2" "$G3" "$G4"; do grep -qiF 'reinstall' <<<"$t" && { bad
 # the job stays; control: with a writable job list the same click removes the job and says nothing. The job comes from
 # Open through the page's own endpoint; a folder in the place of the temporary file makes the save fail, reads still work.
 echo "aaa|running|2020-01-01T00:00:00.000Z|dockerman||bridge|0|" >"$R/fake/c/mirrorbox"
-AID=$(python3 -I -c 'import json,sys; r=json.load(open(sys.argv[1])); print([f["id"] for a in r["apps"] if a["name"]=="mirrorbox" for f in a["findings"] if f["kind"]=="address"][0])' "$R/cache/report.json")
+# the finding id is given when the report is read (cs_apply_dismissed): sha1 of app|kind|key, first 16 hex
+AID=$(python3 -I -c 'import json,sys,hashlib; r=json.load(open(sys.argv[1])); print([hashlib.sha1(("mirrorbox|address|" + f["key"]).encode()).hexdigest()[:16] for a in r["apps"] if a["name"]=="mirrorbox" for f in a["findings"] if f["kind"]=="address"][0])' "$R/cache/report.json")
 act() { curl -s -X POST "http://127.0.0.1:$PORT/plugins/unraid-chronostasis/include/action.php" --data-urlencode csrf_token=TOKEN123 "$@"; }
 phase() { act --data-urlencode action=jobs | python3 -I -c 'import json,sys; print(",".join(j["app"] + ":" + j["phase"] for j in json.load(sys.stdin)["jobs"]))'; }
 O=$(act --data-urlencode action=open --data-urlencode app=mirrorbox --data-urlencode "answers=[{\"id\":\"$AID\",\"type\":\"address\"}]")
@@ -82,6 +83,13 @@ CX=%23cs-jobs%20.cs-mini; NOREC='The answer could not be recorded, so nothing wa
 mkdir "$R/config/upgrades.json.$SRV"
 C1=$(python3 -I -c 'import re,sys,html; print(re.sub(r"\s+"," ",html.unescape(re.sub(r"<[^>]+>"," ",sys.stdin.read()))))' <<<"$(chrome --dump-dom "http://127.0.0.1:$PORT/?do=$CX")")
 grep -qF "$NOREC" <<<"$C1" && [ "$(phase)" = mirrorbox:form ] && ok "I did not press Apply, not recorded: the page says so, the job stays" || bad "cancel not recorded: no message ($(phase))"
+# the message stays when the card is redrawn: a poll that failed before the click leaves a note, and the poll after the
+# click, which answers, clears the note and redraws every card (seen in the 13b review); "see:" waits for the note
+echo 1 >"$R/failjobs"
+C3=$(python3 -I -c 'import re,sys,html; print(re.sub(r"\s+"," ",html.unescape(re.sub(r"<[^>]+>"," ",sys.stdin.read()))))' <<<"$(chrome --dump-dom "http://127.0.0.1:$PORT/?do=see:Could%20not%20ask%20the%20server,$CX")")
+POLLNOTE='Could not ask the server how the upgrade stands'
+[ ! -e "$R/failjobs" ] && ! grep -qF "$POLLNOTE" <<<"$C3" && grep -qF "$NOREC" <<<"$C3" && [ "$(phase)" = mirrorbox:form ] \
+  && ok "not recorded after a failed poll: the cards are redrawn and the message stays" || bad "cancel message lost on redraw (failjobs left: $(cat "$R/failjobs" 2>&1); note shown: $(grep -cF "$POLLNOTE" <<<"$C3"))"
 rmdir "$R/config/upgrades.json.$SRV"
 C2=$(python3 -I -c 'import re,sys,html; print(re.sub(r"\s+"," ",html.unescape(re.sub(r"<[^>]+>"," ",sys.stdin.read()))))' <<<"$(chrome --dump-dom "http://127.0.0.1:$PORT/?do=$CX")")
 ! grep -qF "$NOREC" <<<"$C2" && [ -z "$(phase)" ] && ok "control: recorded, the job is gone and nothing is said" || bad "cancel control: $(phase)"

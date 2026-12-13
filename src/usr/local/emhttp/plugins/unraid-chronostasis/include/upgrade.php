@@ -404,7 +404,9 @@ function cs_plan_app(array $a, array $tpl, array $answers): ?array {
 /* Runs $fn on the job list under its lock and saves the list. When the lock or the save fails, the job is not recorded
  * and the caller must not report success: $onFail is returned instead of $fn's answer (null: the answer stays, for the
  * poll, whose changes are re-derived at the next one). */
-function cs_jobs_locked(callable $fn, $onFail = null) {
+/* $onSaved runs only when the job list was saved, still under the lock: for steps that must not happen unless the list
+ * records them (Cancel deletes the upgraded settings file only then). */
+function cs_jobs_locked(callable $fn, $onFail = null, ?callable $onSaved = null) {
   @mkdir(cs_path('config'), 0777, true); @mkdir(cs_path('run'), 0755, true);
   $lock = @fopen(rtrim(cs_path('run'), '/') . '/upgrades.lock', 'c');
   $locked = $lock && flock($lock, LOCK_EX);
@@ -412,6 +414,7 @@ function cs_jobs_locked(callable $fn, $onFail = null) {
   $jobs = cs_read_json(cs_jobs_file());
   $r = $fn($jobs);
   $saved = cs_write_json(cs_jobs_file(), $jobs);
+  if ($saved && $onSaved !== null) $onSaved();
   if ($lock) fclose($lock);
   return $saved || $onFail === null ? $r : $onFail;
 }
@@ -526,13 +529,14 @@ const CS_CANCEL_NOT_RECORDED = ['ok' => false, 'error' => 'The answer could not 
  * shows CS_NOT_RECORDED for Open. */
 function cs_upgrade_cancel_answer(string $app): array {
   if (!cs_safe_name($app)) return ['ok' => false];
-  return cs_jobs_locked(function (array &$jobs) use ($app) {
+  $drop = false;
+  return cs_jobs_locked(function (array &$jobs) use ($app, &$drop) {
     if (($jobs[$app]['phase'] ?? '') !== 'form') return ['ok' => false];
-    if (empty($jobs[$app]['prior'])) { @unlink(cs_upgrade_file($app)); unset($jobs[$app]); return ['ok' => true]; }
+    if (empty($jobs[$app]['prior'])) { $drop = true; unset($jobs[$app]); return ['ok' => true]; }
     $jobs[$app] = array_merge($jobs[$app], $jobs[$app]['prior']);
     unset($jobs[$app]['prior']);
     return ['ok' => true];
-  }, CS_CANCEL_NOT_RECORDED);
+  }, CS_CANCEL_NOT_RECORDED, function () use ($app, &$drop) { if ($drop) @unlink(cs_upgrade_file($app)); });
 }
 function cs_upgrade_cancel(string $app): bool { return cs_upgrade_cancel_answer($app)['ok'] === true; }
 

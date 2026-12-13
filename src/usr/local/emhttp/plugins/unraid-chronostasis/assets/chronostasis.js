@@ -11,7 +11,7 @@
   var last = null, open = {}, openOthers = {}, timer = null;
   var walk = document.getElementById('cs-walk'), walkBtn = document.getElementById('cs-walkstart'), otherBtn = document.getElementById('cs-walkother');
   var pos = -1, walkOthers = false, picked = {}, mappings = [], chosen = {}, previewRun = 0, walkList = [], answers = {}, rejected = {}, away = {}, showPair = {}, seenRenames = {}, doneHere = {}, gone = [], resumed = false, restored = false;
-  var jobsEl = document.getElementById('cs-jobs'), jobs = {}, planApps = [], jobTimer = null, polling = false, pollFails = 0, pollNote = '', logOpen = {}, expectJob = false, endView = 'hub', endPos = 0;
+  var jobsEl = document.getElementById('cs-jobs'), jobs = {}, planApps = [], jobTimer = null, polling = false, pollFails = 0, pollNote = '', cancelErr = {}, logOpen = {}, expectJob = false, endView = 'hub', endPos = 0;
 
   /* what pressing a control does, keyed by its label; the unit test checks that every button label is here */
   var APPLY_ONLY = ' Nothing changes until you press Apply in Unraid\'s form.';
@@ -929,16 +929,16 @@
       [APPLY_FAILS, COME_BACK, FOLDERS, STAYS].forEach(function (t) { ul.appendChild(el('li', '', t)); });
       safe.appendChild(ul); box.appendChild(safe);
       var ar = el('div', 'cs-answers'), go = el('button', 'cs-answer', 'Review in Unraid\'s form'); go.type = 'button'; go.className += ' cs-review';
-      var err = el('p', 'cs-issue');
+      var err = el('p', 'cs-issue', job ? cancelErr[p.name] || '' : '');
       go.addEventListener('click', function () {
-        err.textContent = '';
+        err.textContent = ''; delete cancelErr[p.name];
         toForm({ action: 'open', app: p.name, answers: answerList() }, function (t) { err.textContent = t; });
       });
       ar.appendChild(go); box.appendChild(ar); box.appendChild(err);
       if (job) {
         box.appendChild(el('p', 'cs-muted', 'Waiting for Apply in the other tab. This page follows what happens.'));
         var cn = el('button', 'cs-mini', 'I did not press Apply'); cn.type = 'button';
-        cn.addEventListener('click', function () { err.textContent = ''; post({ action: 'cancel', app: p.name }).then(function (r) { if (r.error) err.textContent = r.error; return pollJobs(); }); });
+        cn.addEventListener('click', function () { err.textContent = ''; delete cancelErr[p.name]; post({ action: 'cancel', app: p.name }).then(function (r) { if (r.error) err.textContent = cancelErr[p.name] = r.error; return pollJobs(); }); });
         box.appendChild(cn);
       }
     });
@@ -1049,9 +1049,10 @@
     var w = el('div', 'cs-walk');
     w.appendChild(el('h3', '', job.app)); w.appendChild(el('p', '', text)); unreadNote(w, job);
     if (cancel) {
-      var cn = el('button', 'cs-mini', 'I did not press Apply'), cerr = el('p', 'cs-issue'); cn.type = 'button';
-      /* the answer could not be recorded: said here, as Open says it (the job is unchanged, so no poll redraws this) */
-      cn.addEventListener('click', function () { cerr.textContent = ''; post({ action: 'cancel', app: job.app }).then(function (r) { if (r.error) cerr.textContent = r.error; return pollJobs(); }); });
+      var cn = el('button', 'cs-mini', 'I did not press Apply'), cerr = el('p', 'cs-issue', cancelErr[job.app] || ''); cn.type = 'button';
+      /* the answer could not be recorded: said here, as Open says it; kept in cancelErr so a redraw of the card (a poll
+         after a failed one redraws all cards) shows it again, until the next try */
+      cn.addEventListener('click', function () { cerr.textContent = ''; delete cancelErr[job.app]; post({ action: 'cancel', app: job.app }).then(function (r) { if (r.error) cerr.textContent = cancelErr[job.app] = r.error; return pollJobs(); }); });
       w.appendChild(cn); w.appendChild(cerr);
     }
     return w;

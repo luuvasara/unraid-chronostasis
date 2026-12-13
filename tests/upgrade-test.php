@@ -267,12 +267,13 @@ $r = cs_upgrade_open($report()['apps'][0], $tpl, $answers);
 t(empty($r['url']) && !empty($r['error']), 'job file cannot be written: no form address, an error');
 t(glob(cs_jobs_file() . '.*') === [], 'and no temporary file is left behind');
 rmdir(cs_jobs_file()); $fresh();
-/* Cancel that cannot be recorded says so, as Open does, and the job stays (2026.12.13b); control: recorded, it is gone */
+/* Cancel that cannot be recorded says so, as Open does, and the job and the upgraded settings file stay (2026.12.13b):
+   the file is deleted only once the job list records the cancel; control: recorded, both are gone */
 $r = cs_upgrade_open($report()['apps'][0], $tpl, $answers); $cname = $report()['apps'][0]['name'];
 mkdir(cs_jobs_file() . '.' . getmypid());
-t(!empty($r['url']) && cs_upgrade_cancel_answer($cname) === CS_CANCEL_NOT_RECORDED && (cs_read_json(cs_jobs_file())[$cname]['phase'] ?? '') === 'form', 'Cancel not recorded: an error to show, the job stays');
+t(!empty($r['url']) && cs_upgrade_cancel_answer($cname) === CS_CANCEL_NOT_RECORDED && (cs_read_json(cs_jobs_file())[$cname]['phase'] ?? '') === 'form' && is_file(cs_upgrade_file($cname)), 'Cancel not recorded: an error to show, the job and its upgraded settings stay');
 rmdir(cs_jobs_file() . '.' . getmypid());
-t(cs_upgrade_cancel_answer($cname) === ['ok' => true] && cs_read_json(cs_jobs_file()) === [], 'control: Cancel recorded, the job is gone');
+t(cs_upgrade_cancel_answer($cname) === ['ok' => true] && cs_read_json(cs_jobs_file()) === [] && !is_file(cs_upgrade_file($cname)), 'control: Cancel recorded, the job and its upgraded settings are gone');
 t(cs_upgrade_cancel_answer($cname) === ['ok' => false], 'Cancel with no job waiting for the form: not done, no error to show');
 $fresh();
 $fresh();
