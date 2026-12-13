@@ -5,6 +5,7 @@
 require_once dirname(__DIR__) . '/include/lib.php';
 require_once dirname(__DIR__) . '/include/detect.php';
 require_once dirname(__DIR__) . '/include/registry.php';
+require_once dirname(__DIR__) . '/include/net.php';
 ini_set('memory_limit', '768M');
 $run = cs_path('run'); $cache = cs_path('cache');
 @mkdir($run, 0755, true); @mkdir($cache, 0755, true);
@@ -60,30 +61,9 @@ function containers(): ?array {
   exec('timeout 15 ' . escapeshellarg($bin) . " ps -a --format '{{.Names}}' 2>/dev/null", $out, $rc);
   return $rc === 0 ? array_values(array_filter(array_map('trim', $out))) : null;
 }
+/* the status of each saved template address; only public addresses are asked (net.php) */
 function http_status(array $urls): array {
-  if (getenv('CS_NO_URLCHECK')) return [];
-  $mh = curl_multi_init(); $res = []; $queue = array_values($urls); $active = [];
-  /* tests only: CS_URLCHECK_BASE=from=to asks a local stand-in for addresses that start with "from" */
-  $map = explode('=', (string)getenv('CS_URLCHECK_BASE'), 2);
-  $add = function ($u) use ($mh, &$active, $map) {
-    $h = curl_init(count($map) === 2 && $map[0] !== '' && strpos($u, $map[0]) === 0 ? $map[1] . substr($u, strlen($map[0])) : $u);
-    curl_setopt_array($h, [CURLOPT_NOBODY => true, CURLOPT_FOLLOWLOCATION => true, CURLOPT_MAXREDIRS => 3, CURLOPT_CONNECTTIMEOUT => 6, CURLOPT_TIMEOUT => 10,
-      CURLOPT_USERAGENT => 'unraid-chronostasis', CURLOPT_PROTOCOLS => CURLPROTO_HTTP | CURLPROTO_HTTPS, CURLOPT_REDIR_PROTOCOLS => CURLPROTO_HTTP | CURLPROTO_HTTPS]);
-    curl_multi_add_handle($mh, $h); $active[(int)spl_object_id($h)] = [$h, $u];
-  };
-  do {
-    while (count($active) < 6 && $queue) $add(array_shift($queue));
-    curl_multi_exec($mh, $running);
-    while (($i = curl_multi_info_read($mh)) !== false) {
-      $h = $i['handle']; $id = (int)spl_object_id($h);
-      $code = (int)curl_getinfo($h, CURLINFO_RESPONSE_CODE);
-      if ($code > 0) $res[$active[$id][1]] = $code;
-      curl_multi_remove_handle($mh, $h); curl_close($h); unset($active[$id]);
-    }
-    if ($running) curl_multi_select($mh, 0.5);
-  } while ($active || $queue);
-  curl_multi_close($mh);
-  return $res;
+  return getenv('CS_NO_URLCHECK') ? [] : cs_http_status($urls);
 }
 
 st('Reading the saved templates');
@@ -130,28 +110,19 @@ foreach ($tpls as $t) {
    template has a change log, at most CS_REASON_MAX files, 512 KiB each. A GET of a public file: nothing of yours is sent. */
 const CS_REASON_MAX = 25;
 function template_files(array $urls): array {
-  if (getenv('CS_NO_URLCHECK') || !$urls) return [];
-  $map = explode('=', (string)getenv('CS_URLCHECK_BASE'), 2);
-  $out = [];
-  foreach (array_slice(array_values(array_unique($urls)), 0, CS_REASON_MAX) as $u) {
-    $h = curl_init(count($map) === 2 && $map[0] !== '' && strpos($u, $map[0]) === 0 ? $map[1] . substr($u, strlen($map[0])) : $u);
-    curl_setopt_array($h, [CURLOPT_RETURNTRANSFER => true, CURLOPT_FOLLOWLOCATION => true, CURLOPT_MAXREDIRS => 3, CURLOPT_CONNECTTIMEOUT => 6, CURLOPT_TIMEOUT => 10,
-      CURLOPT_USERAGENT => 'unraid-chronostasis', CURLOPT_PROTOCOLS => CURLPROTO_HTTP | CURLPROTO_HTTPS, CURLOPT_REDIR_PROTOCOLS => CURLPROTO_HTTP | CURLPROTO_HTTPS,
-      CURLOPT_MAXFILESIZE => 512 << 10, CURLOPT_NOPROGRESS => false,
-      CURLOPT_XFERINFOFUNCTION => fn($c, $total, $now) => ($total > 512 << 10 || $now > 512 << 10) ? 1 : 0]);
-    $body = curl_exec($h); $code = (int)curl_getinfo($h, CURLINFO_RESPONSE_CODE);
-    if (PHP_VERSION_ID < 80000) curl_close($h);
-    if (is_string($body) && $code === 200 && strlen($body) <= 512 << 10) $out[$u] = $body;
-  }
-  return $out;
+  if (getenv('CS_NO_URLCHECK') || !$urls) return ['files' => [], 'local' => []];
+  return cs_http_files(array_slice(array_values(array_unique($urls)), 0, CS_REASON_MAX), 512 << 10);
 }
 $want = [];
 foreach ($apps as $a) foreach ($a['findings'] as $f)
   if ($f['kind'] === 'param' && empty($f['refused']) && empty($f['secret']) && !empty($a['changeLog']) && cs_http_url((string)$a['feedUrl']) !== '') $want[] = (string)$a['feedUrl'];
 if ($want) st('Reading the change logs of templates that set Extra Parameters');
-$files = template_files($want);
-foreach ($apps as &$a) foreach ($a['findings'] as &$f)
-  if ($f['kind'] === 'param') $f += cs_param_reason($files[(string)$a['feedUrl']] ?? '', (string)($a['overview'] ?? ''), $f);
+$got = template_files($want);
+foreach ($apps as &$a) foreach ($a['findings'] as &$f) {
+  if ($f['kind'] !== 'param') continue;
+  $f += cs_param_reason($got['files'][(string)$a['feedUrl']] ?? '', (string)($a['overview'] ?? ''), $f);
+  if (!empty($got['local'][(string)$a['feedUrl']])) $f['reasonLocal'] = true;
+}
 unset($a, $f);
 usort($apps, fn($a, $b) => strcasecmp($a['name'], $b['name']));
 // templates.json first, report.json last, both with this run's generation (cs_read_templates)

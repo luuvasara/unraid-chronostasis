@@ -9,6 +9,7 @@
  *                a token service on another host than the registry's own, or a stored login (a private image is
  *                then expected to be refused to an anonymous client). */
 require_once __DIR__ . '/lib.php';
+require_once __DIR__ . '/net.php';
 
 const CS_REG_TTL = 21600;       // seconds a stored answer is used
 const CS_REG_TIMEOUT = 5;       // seconds per request
@@ -70,18 +71,7 @@ function cs_realm_ok(string $api, string $realm): bool {
   $host = strtolower(($p['host'] ?? '') . (isset($p['port']) ? ':' . $p['port'] : ''));
   return $host !== '' && ($host === strtolower($api) || in_array($host, CS_REG_REALMS[strtolower($api)] ?? [], true));
 }
-/* Public addresses of a host, or [] when it has none or any address is private, loopback, link-local or reserved:
- * a registry check never reaches into the local network. $resolve exists for the tests. */
-function cs_public_ips(string $host, ?callable $resolve = null): array {
-  $host = trim($host, '[]');
-  $ips = filter_var($host, FILTER_VALIDATE_IP) ? [$host] : (($resolve ?? fn($h) => @gethostbynamel($h) ?: [])($host));
-  if (!$ips) return [];
-  foreach ($ips as $ip) {
-    if (!filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE)) return [];
-  }
-  return array_values($ips);
-}
-
+/* cs_public_ips() is in net.php: the same check for every request this plugin makes to an address it was given */
 /* One HTTPS GET to a public address: [status, headers (lower-case names), body]; status 0 when there was no answer or
  * the host is not public. Redirects are not followed (a 3xx counts as no clear answer), and curl connects to the
  * address that was checked, so a second DNS answer cannot point it elsewhere. $timeout is in seconds, at most

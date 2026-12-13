@@ -1,4 +1,6 @@
 <?php
+/* the status of a template address that was not asked because it is, or redirects to, a local address (net.php) */
+const CS_HTTP_LOCAL = -1;
 /* unraid-chronostasis: paths. CS_* environment variables exist for the tests. */
 function cs_path(string $what): string {
   $d = [

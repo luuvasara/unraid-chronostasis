@@ -69,6 +69,7 @@ function cs_safe_mapping($m): ?array {
  * move names its evidence (detect.php cs_move_evidence): the image path and GitHub account are public template data. */
 function cs_share_address(array $a, array $f): string {
   $old = cs_safe_url((string)($a['savedUrl'] ?? '')) ?: '(hidden)'; $cur = cs_safe_url((string)($a['feedUrl'] ?? ''));
+  if ($f['key'] === 'local') return 'in use ' . $old . ' (a local address, not asked)' . ($cur !== '' ? ', current ' . $cur : '');
   if ($f['key'] === 'missing') return 'the template in use has no address' . ($cur !== '' ? ', current ' . $cur : '');
   $clean = fn(array $l) => implode('; ', array_map(fn($e) => preg_replace_callback('~(?<=, |: |\(yours: )([^ ,()]+)~', fn($m) => cs_safe_image($m[1]), (string)$e), $l));
   $who = ($f['author'] ?? '') === 'same' ? 'moved by the same author: ' . $clean($f['evidence'] ?? [])

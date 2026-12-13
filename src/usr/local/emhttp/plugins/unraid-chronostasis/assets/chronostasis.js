@@ -147,6 +147,8 @@
   var ADDRESS_RUNS = 'Unraid keeps this address with the settings but runs nothing from it, so the app is not affected.';
   var ADDRESS_UPGRADE = 'An upgrade of this app puts the current address and icon in the upgraded settings.';
   var IMAGE_UPGRADE = 'Upgrade keeps your image unless you answer Use the template\'s image.';
+  var ADDRESS_LOCAL = 'The template address in your settings points to a local address (this server or your own network), directly or through a redirect, so Chronostasis does not ask it.';
+  var ADDRESS_LOCAL_WHY = 'A template sets its own address, so Chronostasis only asks public addresses: a template cannot make your server open pages in your own network, ex. a router or this server\'s webGUI.';
   function goneCode(f) { return 'gone (' + (f.http || 404) + ')'; }
   function addressKey(f) { return f.key === 'dead' && !f.feed ? 'gone' : f.key; }
   /* include/detect.php cs_move_evidence(): the same image name and the same GitHub account or support link */
@@ -155,6 +157,7 @@
     var by = movedBy(f), k = addressKey(f);
     if (k === 'gone') return 'The file at the address in your settings is ' + goneCode(f) + ', and Community Applications lists no template for this image.';
     if (k === 'missing') return 'Old settings have no template address.';
+    if (k === 'local') return ADDRESS_LOCAL;
     if (k === 'dead') return by ? by + ' moved this template: the file at the address in your settings is ' + goneCode(f) + '.' : 'The file at the address in your settings is ' + goneCode(f) + '.';
     return by ? by + ' moved this template to a new address' + (f.answers ? '; the old one still answers, but Community Applications lists the new one.' : '.') : 'Community Applications lists this template at another address.';
   }
@@ -238,6 +241,7 @@
     other: function (f) { return addressGuide(f); },
     dead: function (f) { return addressGuide(f); },
     gone: function (f) { return ['The file at the address in your settings is ' + goneCode(f) + ', and Community Applications lists no template for this image, so there is no current template to compare with or upgrade to. ' + ADDRESS_RUNS, ['Read the support thread, or look for the app in the Apps tab, to find out where it went.', STAY]]; },
+    local: function (f) { return [ADDRESS_LOCAL + ' ' + ADDRESS_LOCAL_WHY + ' ' + ADDRESS_RUNS, [f.feed ? ADDRESS_UPGRADE : 'Check the address in Unraid\'s form (Docker tab, Edit, Template URL) if you did not set it yourself.', STAY]]; },
     missing: ['The template in use has no address. The differences here are with the template Community Applications lists for this image. ' + ADDRESS_RUNS, [ADDRESS_UPGRADE, STAY]],
     image: function (f) {
       return ['Old settings and the template name different images: ' + f.saved + ' and ' + f.label + '. ' + IMAGE_UPGRADE,

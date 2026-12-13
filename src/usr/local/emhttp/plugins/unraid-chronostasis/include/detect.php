@@ -260,6 +260,7 @@ function cs_url_state(array $t, ?array $app, ?int $http): string {
   $u = strtolower($t['url']);
   if ($u === 'false') return 'false';
   if ($u === '') return 'missing';
+  if ($http === CS_HTTP_LOCAL) return 'local';
   if ($http === 404 || $http === 410) return 'dead';
   if ($app !== null) {
     $k = cs_url_key($t['url']);
@@ -511,7 +512,7 @@ function cs_app(array $t, array $idx, ?int $http, array $history = [], array $im
   $state = cs_url_state($t, $app, $http);
   $r['address'] = $state;
   $feedUrl = $app ? (string)($app['TemplateURL'] ?? $app['caTemplateURL'] ?? '') : '';
-  if (in_array($state, ['dead', 'other', 'missing'], true) && ($app || $state === 'dead')) {
+  if (in_array($state, ['dead', 'other', 'missing', 'local'], true) && ($app || $state === 'dead')) {
     $r['findings'][] = cs_finding('address', $state, $state, $state . $feedUrl, ['saved' => $t['url'], 'feed' => $feedUrl, 'answers' => $http !== null && $http >= 200 && $http < 400, 'http' => $http] + ($app ? cs_move_evidence($t, $app) : []));
   }
   $dep = $idx['deprecated'][$t['repository']] ?? $idx['deprecated'][cs_repo_full($t['repository'])] ?? null;
@@ -650,6 +651,8 @@ function cs_diagnosis(array $a, array $f): string {
       if ($f['key'] === 'dead') return (($f['feed'] ?? '') !== '' ? 'The file at the address in old settings is gone (' . $code . ').' . ($moved ?: ' Community Applications lists this template at another address now.' . $account)
                                                              : 'The address in old settings answers ' . $code . ', and Community Applications lists no template for this image.') . $runs;
       if ($f['key'] === 'other') return ($moved ? 'The address in old settings ' . (!empty($f['answers']) ? 'still answers, but it ' : '') . 'is not the one Community Applications lists.' . $moved : 'Community Applications lists this template at another address.' . $account) . $runs;
+      if ($f['key'] === 'local') return 'The template address in old settings points to a local address (this server or your own network), directly or through a redirect, so Chronostasis does not ask it: an address a template sets is only asked when it is public, so a template cannot make your server open pages in your own network.'
+        . (($f['feed'] ?? '') !== '' && cs_url_key((string)$f['feed']) !== cs_url_key((string)($f['saved'] ?? '')) ? ' Community Applications lists this template at another address.' : '') . $runs;
       return 'Old settings have no template address, so it can only be matched by its image.' . $runs;
     case 'param':
       $where = CS_PARAM_WHERE[$f['where'] ?? 'extra'][1] ?? 'Extra Parameters';
@@ -660,6 +663,7 @@ function cs_diagnosis(array $a, array $f): string {
       $t .= ($f['where'] ?? '') === 'post' ? ' Post Arguments go after the image: the container\'s own program reads them.' : ' Docker reads these when the container is created.';
       if (($f['reason'] ?? '') !== '') $t .= ' The template\'s ' . (($f['reasonFrom'] ?? '') === 'changes' ? 'change log' : 'description') . ' says: "' . $f['reason'] . '"';
       /* Docker's note (f.note) is shown once, under the comparison, with its link (chronostasis.js) */
+      if (!empty($f['reasonLocal'])) $t .= ' The template\'s address is a local address, so Chronostasis did not read its change log.';
       if (empty($f['had'])) $t .= ' Chronostasis can\'t tell whether the template added this after you installed the app or you took it out: the template history index records fields, not ' . $where . '. The Template history link shows when the template changed.';
       if (($f['refused'] ?? '') === 'command')
         return $t . ' Your Post Arguments start with other words than the template\'s (the command the container runs), so adding an option could change what runs: Chronostasis offers no change here. Compare the two in Unraid\'s form if you want the template\'s.';

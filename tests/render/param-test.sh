@@ -19,7 +19,7 @@ PIDS=(); trap 'for p in "${PIDS[@]}"; do kill "$p" 2>/dev/null; done' EXIT
 php -S 127.0.0.1:"$SITE" -t "$F/site" >"$W/site.log" 2>&1 & PIDS+=($!)
 for _ in $(seq 1 50); do curl -s -o /dev/null "http://127.0.0.1:$SITE/" && break; sleep 0.1; done
 [ "$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$SITE/example/templates/main/canarypad.xml")" = 200 ] && ok "control: the stand-in serves the template file" || bad "stand-in"
-CS_URLCHECK_BASE="https://raw.githubusercontent.com/=http://127.0.0.1:$SITE/" CS_TEMPLATES=$R/tpl CS_FCPFEED=$F/feed.json CS_CACHE=$R/cache CS_RUN=$R/run CS_DOCKER=/bin/false \
+CS_TEST_DNS=raw.githubusercontent.com=185.199.108.133 CS_URLCHECK_BASE="https://raw.githubusercontent.com/=http://127.0.0.1:$SITE/" CS_TEMPLATES=$R/tpl CS_FCPFEED=$F/feed.json CS_CACHE=$R/cache CS_RUN=$R/run CS_DOCKER=/bin/false \
   CS_NO_REGISTRYCHECK=1 php "$P/scripts/check.php" >"$W/check.log" 2>&1 || { echo "FAIL check.php: $(tail -3 "$W/check.log")"; exit 1; }
 grep -q 'GET /example/templates/main/canarypad.xml' "$W/site.log" && ! grep -q 'GET /example/templates/main/cmdpad.xml' "$W/site.log" && ok "check reads the template file only where the feed says it has a change log" || bad "template file reads: $(grep -c GET "$W/site.log")"
 env THEME="$THEME" WEBROOT="$WR" WEBGUI= CS_VARINI="$R/var.ini" CS_TEMPLATES="$R/tpl" CS_CACHE="$R/cache" CS_RUN="$R/run" CS_CONFIG="$R/config" \

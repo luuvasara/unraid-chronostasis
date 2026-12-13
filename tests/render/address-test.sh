@@ -19,7 +19,7 @@ php -S 127.0.0.1:"$SITE" -t "$F/site" >"$W/site.log" 2>&1 & PIDS+=($!)
 for _ in $(seq 1 50); do curl -s -o /dev/null "http://127.0.0.1:$SITE/" && break; sleep 0.1; done
 [ "$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$SITE/example/docker-templates/master/example/mirrorbox.xml")" = 200 ] \
   && [ "$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$SITE/example/unraid-templates/main/movedpad.xml")" = 404 ] && ok "control: the stand-in answers 200 and 404" || bad "stand-in"
-CS_URLCHECK_BASE="https://raw.githubusercontent.com/=http://127.0.0.1:$SITE/" CS_TEMPLATES=$R/tpl CS_FCPFEED=$F/feed.json CS_CACHE=$R/cache CS_RUN=$R/run CS_DOCKER=/bin/false \
+CS_TEST_DNS=raw.githubusercontent.com=185.199.108.133 CS_URLCHECK_BASE="https://raw.githubusercontent.com/=http://127.0.0.1:$SITE/" CS_TEMPLATES=$R/tpl CS_FCPFEED=$F/feed.json CS_CACHE=$R/cache CS_RUN=$R/run CS_DOCKER=/bin/false \
   CS_NO_REGISTRYCHECK=1 php "$P/scripts/check.php" >"$W/check.log" 2>&1 || { echo "FAIL check.php: $(tail -3 "$W/check.log")"; exit 1; }
 env THEME=black WEBROOT="$WR" WEBGUI= CS_VARINI="$R/var.ini" CS_TEMPLATES="$R/tpl" CS_CACHE="$R/cache" CS_RUN="$R/run" CS_CONFIG="$R/config" \
   CS_DOCKER="$HERE/tests/render/fake-docker.sh" CS_FAKE_DOCKER="$R/fake" CS_SETTLE=0 CS_UP=0 CS_SCRIPT=/bin/true CS_PLUGIN_VERSION=2026.11.05 CS_UNRAID_VERSION=7.3.4 \
