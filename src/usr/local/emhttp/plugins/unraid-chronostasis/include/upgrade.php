@@ -199,7 +199,10 @@ function cs_upgrade_ops(array $a, array $answers): array {
     } elseif ($type === 'image' && $f['kind'] === 'image') {
       $ops['image'] = (string)$f['label'];
     } elseif ($type === 'param' && $f['kind'] === 'param' && is_array($f['words'] ?? null)) {
-      $ops['params'][substr((string)$f['key'], 6)] = array_map('strval', $f['words']);
+      /* only what the finding offers: an option refused there (shell, another command) is never changed here */
+      $w = (string)($f['where'] ?? 'extra'); $act = (string)($f['action'] ?? (!empty($f['had']) ? 'replace' : 'add'));
+      if (isset(CS_PARAM_WHERE[$w]) && in_array($act, ['add', 'replace'], true) && empty($f['refused']))
+        $ops['params'][$w][substr((string)$f['key'], strlen(CS_PARAM_WHERE[$w][0]))] = ['words' => array_map('strval', $f['words']), 'action' => $act];
     }
   }
   return $ops;
@@ -266,24 +269,41 @@ function cs_upgrade_build(string $savedFile, array $tpl, array $ops): ?array {
     $rows[] = ['type' => '', 'head' => 'Image: you answered Use the template\'s image', 'old' => ['Repository', trim($el['Repository']->textContent), false], 'new' => ['Repository', $ops['image'], false]];
     $el['Repository']->textContent = $ops['image'];
   }
-  /* Extra Parameters options you answered for: the template's words replace yours for that option, the rest stays */
-  if (!empty($ops['params'])) {
-    $xp = isset($el['ExtraParams']) ? trim($el['ExtraParams']->textContent) : '';
+  /* Extra Parameters and Post Arguments options you answered for. Add: the template's words go at the end of yours, which
+     stay exactly as written (quotes included). Use the template's: the template's words take the place of yours for that
+     option, the rest stays; that writes your words out again, so it is done only when they have no quotes. Each option
+     is checked against the saved file again: one you have added since the check is not added twice. Values of
+     secret-like options are never shown in the rows (cs_param_shown). */
+  foreach (($ops['params'] ?? []) as $w => $want) {
+    [, $label, $tag] = CS_PARAM_WHERE[$w];
+    $xp = isset($el[$tag]) ? trim($el[$tag]->textContent) : '';
     $list = cs_param_list($xp);
-    if ($list === null || preg_match('/[\'"\\\\]/', $xp)) $notes[] = 'Extra Parameters were left as they are, because they use quotes or the shell: change ' . implode(', ', array_keys($ops['params'])) . ' in the form by hand if you want the template\'s.';
-    else {
-      foreach ($ops['params'] as $k => $words) {
-        $at = null;
-        foreach ($list as $i => $o) if ($o['key'] === $k) { if ($at === null) $at = $i; else unset($list[$i]); }
-        if ($at === null) $list[] = ['key' => $k, 'value' => null, 'words' => $words]; else $list[$at]['words'] = $words;
-      }
-      $now = implode(' ', array_map(fn($o) => implode(' ', array_map('cs_shell_word', $o['words'])), $list));
-      if ($now !== $xp) {
-        if (!isset($el['ExtraParams'])) { $el['ExtraParams'] = $d->createElement('ExtraParams'); $d->documentElement->appendChild($el['ExtraParams']); }
-        $el['ExtraParams']->textContent = $now;
-        $rows[] = ['type' => '', 'head' => 'Extra Parameters: you answered Use the template\'s for ' . implode(', ', array_keys($ops['params'])), 'old' => ['Extra Parameters', $xp === '' ? 'none' : $xp, $xp === ''], 'new' => ['Extra Parameters', $now, false]];
+    if ($list === null) { $notes[] = "$label were left as they are, because they use the shell: change " . implode(', ', array_keys($want)) . ' in the form by hand if you want the template\'s.'; continue; }
+    $add = []; $rep = []; $done = [];
+    foreach ($want as $k => $o) {
+      $at = array_keys(array_filter($list, fn($x) => $x['key'] === $k));
+      if ($o['action'] === 'add' && !$at) { $add[] = implode(' ', array_map('cs_shell_word', $o['words'])); $done[] = $k; }
+      elseif ($o['action'] === 'replace' && $at) $rep[$k] = $o['words'];
+    }
+    $now = $xp;
+    if ($rep) {
+      if (preg_match('/[\'"\\\\]/', $xp)) { $notes[] = "$label were left as they are for " . implode(', ', array_keys($rep)) . ', because yours use quotes: change ' . implode(', ', array_keys($rep)) . ' in the form by hand if you want the template\'s.'; $rep = []; }
+      else {
+        foreach ($rep as $k => $words) {
+          $at = null;
+          foreach ($list as $i => $x) if ($x['key'] === $k) { if ($at === null) $at = $i; else unset($list[$i]); }
+          $list[$at]['words'] = $words; $done[] = $k;
+        }
+        $now = implode(' ', array_map(fn($x) => implode(' ', array_map('cs_shell_word', $x['words'])), $list));
       }
     }
+    if ($add) $now = trim($now . ' ' . implode(' ', $add));
+    if ($now === $xp) continue;
+    if (!isset($el[$tag])) { $el[$tag] = $d->createElement($tag); $d->documentElement->appendChild($el[$tag]); }
+    $el[$tag]->textContent = $now;
+    $how = $add && !$rep ? "Add to $label" : ($rep && !$add ? 'Use the template\'s' : "Add to $label and Use the template's");
+    $pos = $w !== 'post';
+    $rows[] = ['type' => '', 'head' => "$label: you answered $how for " . implode(', ', $done), 'old' => [$label, $xp === '' ? 'none' : cs_param_shown($xp, $pos), $xp === ''], 'new' => [$label, cs_param_shown($now, $pos), false]];
   }
   if (!empty($ops['address']) && ($rows || $ops['includes'] || $ops['renames'] || !empty($ops['addressAsked'])) && cs_http_url($cur) !== '' && strtolower($was) !== 'false' && cs_http_url($was) !== cs_http_url($cur)) {
     foreach (['TemplateURL' => $cur, 'Icon' => cs_http_url($tpl['icon'] ?? '')] as $tag => $v) {

@@ -1,0 +1,194 @@
+{
+ "last_updated": "2026-12-13 12:00",
+ "applist": [
+  {
+   "Name": "canarypad",
+   "Repo": "Example's Repository",
+   "Repository": "example/canarypad",
+   "TemplateURL": "https://raw.githubusercontent.com/example/templates/main/canarypad.xml",
+   "Support": "https://forums.unraid.net/topic/9-canarypad/",
+   "Project": "https://example.org/canarypad",
+   "Overview": "Canarypad is an example app for example data.",
+   "Config": [
+    {
+     "@attributes": {
+      "Name": "Config",
+      "Target": "/config",
+      "Default": "/mnt/user/appdata/canarypad",
+      "Mode": "rw",
+      "Type": "Path",
+      "Required": "false",
+      "Mask": "false"
+     }
+    }
+   ],
+   "ExtraParams": "--tmpfs=/run",
+   "ChangeLogPresent": true
+  },
+  {
+   "Name": "canaryspelled",
+   "Repo": "Example's Repository",
+   "Repository": "example/canaryspelled",
+   "TemplateURL": "https://raw.githubusercontent.com/example/templates/main/canaryspelled.xml",
+   "Support": "https://forums.unraid.net/topic/9-canaryspelled/",
+   "Project": "https://example.org/canaryspelled",
+   "Overview": "Canaryspelled is an example app for example data.",
+   "Config": [
+    {
+     "@attributes": {
+      "Name": "Config",
+      "Target": "/config",
+      "Default": "/mnt/user/appdata/canaryspelled",
+      "Mode": "rw",
+      "Type": "Path",
+      "Required": "false",
+      "Mask": "false"
+     }
+    }
+   ],
+   "ExtraParams": "--tmpfs=/run",
+   "ChangeLogPresent": true
+  },
+  {
+   "Name": "canaryown",
+   "Repo": "Example's Repository",
+   "Repository": "example/canaryown",
+   "TemplateURL": "https://raw.githubusercontent.com/example/templates/main/canaryown.xml",
+   "Support": "https://forums.unraid.net/topic/9-canaryown/",
+   "Project": "https://example.org/canaryown",
+   "Overview": "Canaryown is an example app for example data.",
+   "Config": [
+    {
+     "@attributes": {
+      "Name": "Config",
+      "Target": "/config",
+      "Default": "/mnt/user/appdata/canaryown",
+      "Mode": "rw",
+      "Type": "Path",
+      "Required": "false",
+      "Mask": "false"
+     }
+    }
+   ],
+   "ExtraParams": "--tmpfs=/run",
+   "ChangeLogPresent": true
+  },
+  {
+   "Name": "canaryquoted",
+   "Repo": "Example's Repository",
+   "Repository": "example/canaryquoted",
+   "TemplateURL": "https://raw.githubusercontent.com/example/templates/main/canaryquoted.xml",
+   "Support": "https://forums.unraid.net/topic/9-canaryquoted/",
+   "Project": "https://example.org/canaryquoted",
+   "Overview": "Canaryquoted is an example app for example data.",
+   "Config": [
+    {
+     "@attributes": {
+      "Name": "Config",
+      "Target": "/config",
+      "Default": "/mnt/user/appdata/canaryquoted",
+      "Mode": "rw",
+      "Type": "Path",
+      "Required": "false",
+      "Mask": "false"
+     }
+    }
+   ],
+   "ExtraParams": "--tmpfs=/run",
+   "ChangeLogPresent": true
+  },
+  {
+   "Name": "canaryshell",
+   "Repo": "Example's Repository",
+   "Repository": "example/canaryshell",
+   "TemplateURL": "https://raw.githubusercontent.com/example/templates/main/canaryshell.xml",
+   "Support": "https://forums.unraid.net/topic/9-canaryshell/",
+   "Project": "https://example.org/canaryshell",
+   "Overview": "Canaryshell is an example app for example data.",
+   "Config": [
+    {
+     "@attributes": {
+      "Name": "Config",
+      "Target": "/config",
+      "Default": "/mnt/user/appdata/canaryshell",
+      "Mode": "rw",
+      "Type": "Path",
+      "Required": "false",
+      "Mask": "false"
+     }
+    }
+   ],
+   "ExtraParams": "--tmpfs=/run",
+   "ChangeLogPresent": true
+  },
+  {
+   "Name": "secretpad",
+   "Repo": "Example's Repository",
+   "Repository": "example/secretpad",
+   "TemplateURL": "https://raw.githubusercontent.com/example/templates/main/secretpad.xml",
+   "Support": "https://forums.unraid.net/topic/9-secretpad/",
+   "Project": "https://example.org/secretpad",
+   "Overview": "Secretpad is an example app for example data.",
+   "Config": [
+    {
+     "@attributes": {
+      "Name": "Config",
+      "Target": "/config",
+      "Default": "/mnt/user/appdata/secretpad",
+      "Mode": "rw",
+      "Type": "Path",
+      "Required": "false",
+      "Mask": "false"
+     }
+    }
+   ],
+   "ExtraParams": "--init"
+  },
+  {
+   "Name": "cmdpad",
+   "Repo": "Example's Repository",
+   "Repository": "example/cmdpad",
+   "TemplateURL": "https://raw.githubusercontent.com/example/templates/main/cmdpad.xml",
+   "Support": "https://forums.unraid.net/topic/9-cmdpad/",
+   "Project": "https://example.org/cmdpad",
+   "Overview": "Cmdpad is an example app for example data. Post Arguments: server --log-level info prints one line per request.",
+   "Config": [
+    {
+     "@attributes": {
+      "Name": "Config",
+      "Target": "/config",
+      "Default": "/mnt/user/appdata/cmdpad",
+      "Mode": "rw",
+      "Type": "Path",
+      "Required": "false",
+      "Mask": "false"
+     }
+    }
+   ],
+   "PostArgs": "server --log-level info"
+  },
+  {
+   "Name": "cmdother",
+   "Repo": "Example's Repository",
+   "Repository": "example/cmdother",
+   "TemplateURL": "https://raw.githubusercontent.com/example/templates/main/cmdother.xml",
+   "Support": "https://forums.unraid.net/topic/9-cmdother/",
+   "Project": "https://example.org/cmdother",
+   "Overview": "Cmdother is an example app for example data.",
+   "Config": [
+    {
+     "@attributes": {
+      "Name": "Config",
+      "Target": "/config",
+      "Default": "/mnt/user/appdata/cmdother",
+      "Mode": "rw",
+      "Type": "Path",
+      "Required": "false",
+      "Mask": "false"
+     }
+    }
+   ],
+   "PostArgs": "server --log-level info"
+  }
+ ]
+}

@@ -96,7 +96,8 @@ function cs_share_text(array $report, array $ids, array $mappings, string $plugi
       elseif ($f['kind'] === 'renamed') $rows[] = '- Variable with a new target: ' . cs_safe_field((string)($f['from'] ?? '')) . ' to ' . cs_safe_field((string)$f['label']);
       elseif ($f['kind'] === 'image') $rows[] = '- Image: in use ' . cs_safe_image((string)($f['saved'] ?? '')) . ', template ' . cs_safe_image((string)$f['label']);
       elseif ($f['kind'] === 'address') $rows[] = '- Template address: ' . cs_share_address($a, $f);
-      elseif ($f['kind'] === 'param') $rows[] = '- Extra Parameters: the template sets ' . cs_safe_field(explode(' ', (string)$f['label'])[0]) . (!empty($f['had']) ? ' otherwise' : ', old settings do not');
+      elseif ($f['kind'] === 'param') $rows[] = '- ' . (($f['where'] ?? '') === 'post' ? 'Post Arguments' : 'Extra Parameters') . ': '
+        . (($f['refused'] ?? '') === 'shell' ? 'old settings use the shell, not compared' : 'the template sets ' . cs_safe_field(explode(' ', (string)$f['label'])[0]) . (!empty($f['had']) ? ' otherwise' : ', old settings do not'));
       elseif ($f['kind'] === 'moderation') $rows[] = '- Community Applications: ' . (['deprecated' => 'deprecated', 'blacklisted' => 'blacklisted'][$f['key']] ?? 'moderator comment');
     }
     if (!$rows) continue;

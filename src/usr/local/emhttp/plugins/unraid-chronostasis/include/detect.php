@@ -97,7 +97,8 @@ function cs_read_template(string $file): ?array {
     'name' => cs_text((string)$x->Name, 255), 'file' => basename($file), 'stamp' => $stamp, 'repository' => cs_text(trim((string)$x->Repository), 255), 'url' => cs_text(trim((string)$x->TemplateURL), 2048),
     'support' => cs_http_url((string)$x->Support), 'project' => cs_http_url((string)$x->Project),
     'containerNet' => cs_is_container_net((string)$x->Network, (string)$x->ExtraParams),
-    'extra' => cs_text(trim((string)$x->ExtraParams), 4096),
+    /* new lines stay, so the comparison sees them and refuses (cs_split_args): the shell would end the command there */
+    'extra' => cs_text(trim((string)$x->ExtraParams), 4096, true), 'post' => cs_text(trim((string)$x->PostArgs), 4096, true),
     'privileged' => strtolower(trim((string)$x->Privileged)) === 'true', 'network' => cs_text(strtolower(trim((string)$x->Network)), 64),
     'legacy' => (string)($x->attributes()['version'] ?? '') !== '2' && !isset($x->Config), 'fields' => $fields,
   ];
@@ -182,7 +183,9 @@ function cs_feed_app($a): ?array {
     'Deprecated' => !empty($a['Deprecated']) && $a['Deprecated'] !== 'false', 'Blacklist' => !empty($a['Blacklist']) && $a['Blacklist'] !== 'false',
     'Config' => array_map(fn($r) => ['@attributes' => $r], cs_feed_configs($a))];
   foreach (['TemplateURL', 'caTemplateURL', 'Registry', 'Icon'] as $k) if (($u = cs_http_url($a[$k] ?? '')) !== '') $out[$k] = $u;
-  if (is_string($a['ExtraParams'] ?? null) && trim($a['ExtraParams']) !== '') $out['ExtraParams'] = cs_text(trim($a['ExtraParams']), 4096);
+  foreach (['ExtraParams', 'PostArgs'] as $k) if (is_string($a[$k] ?? null) && trim($a[$k]) !== '') $out[$k] = cs_text(trim($a[$k]), 4096, true);
+  /* the feed says only whether the template has a <Changes> block; the check reads it from the template file (param reasons) */
+  if (!empty($a['ChangeLogPresent']) && $a['ChangeLogPresent'] !== 'false') $out['ChangeLog'] = true;
   /* the template's own description, plain text, for the tooltip on its name */
   foreach (['Overview', 'Description'] as $k) {
     if (!is_string($a[$k] ?? null)) continue;
@@ -386,23 +389,95 @@ function cs_moderation_setting(string $txt, array $t, array $app): array {
   foreach (preg_split('/(?<=[.!?])\s+/', (string)($app['Overview'] ?? '')) as $sentence) if (preg_match($re, $sentence)) { $why = cs_text($sentence, 300); break; }
   return ['setting' => $set, 'yours' => $on, 'tplWhy' => $why];
 }
-/* Extra Parameters: one finding per option the template sets that old settings lack or set otherwise, ex. --restart.
- * The template's words are in the finding; yours are not (the page asks for them, include/value.php), as they can hold
- * values such as -e PASSWORD=... An option only in old settings is yours and stays, with no finding. */
-function cs_param_findings(string $saved, string $tpl): array {
-  $mine = cs_param_list($saved); $theirs = cs_param_list($tpl);
-  if ($mine === null || $theirs === null) return [];
+/* Extra Parameters and Post Arguments: one finding per option the template sets that old settings lack or set otherwise,
+ * ex. --tmpfs=/run. Options are compared by name and value, in any order and spelling: --tmpfs=/run and --tmpfs /run are
+ * the same option, -e and --env the same name. The template's words are in the finding; yours are not (the page asks for
+ * them, include/value.php), as they can hold values such as -e PASSWORD=... An option only in old settings stays, with
+ * no finding (cs_param_only lists their names). $where: extra (ExtraParams) or post (PostArgs).
+ * Each finding says what an upgrade can do with it: action add (the words go at the end of yours), replace (the
+ * template's words take the place of yours for that option) or '' with 'refused' saying why nothing is offered:
+ * shell (your words use the shell for more than words, cs_split_args) or command (Post Arguments whose words that are
+ * not options, the command the container runs, differ from the template's: options added to another command could
+ * change what runs). Parameters of the template that use the shell are not compared at all (13 of 1971 templates with
+ * parameters in the feed of 2026-12-13). */
+const CS_PARAM_WHERE = ['extra' => ['param:', 'Extra Parameters', 'ExtraParams'], 'post' => ['post:', 'Post Arguments', 'PostArgs']];
+/* Docker's own words on some options the templates set, with the page they come from. Shown with a finding for that option. */
+const CS_PARAM_NOTES = [
+  '--tmpfs' => ['Docker mounts an empty folder in memory at this path. It is removed when the container stops, so the folder is empty at every start; what is written there counts against the container\'s memory limit.', 'https://docs.docker.com/engine/storage/tmpfs/'],
+  '--restart' => ['The restart policy: whether, and when, Docker starts the container again after it exits.', 'https://docs.docker.com/reference/cli/docker/container/run/'],
+  '--init' => ['Runs an init process as the first process in the container, which forwards signals and reaps zombie processes.', 'https://docs.docker.com/reference/cli/docker/container/run/'],
+  '--shm-size' => ['The size of /dev/shm, the shared memory folder of the container.', 'https://docs.docker.com/reference/cli/docker/container/run/'],
+];
+function cs_param_name(string $key): string { return explode(' ', $key, 2)[0]; }
+/* the value an option is compared by: a flag written as --init=true is the flag */
+function cs_param_value(array $o) { return $o['value'] === 'true' && in_array(cs_param_name($o['key']), CS_PARAM_FLAGS, true) ? null : $o['value']; }
+function cs_param_findings(string $saved, string $tpl, string $where = 'extra'): array {
+  [$pre, $label] = CS_PARAM_WHERE[$where] ?? CS_PARAM_WHERE['extra'];
+  $theirs = cs_param_list($tpl);
+  if ($theirs === null) return [];
+  $opts = array_values(array_filter($theirs, fn($o) => $o['key'] !== ''));
+  if (!$opts) return [];
+  $mine = cs_param_list($saved);
+  if ($mine === null) {
+    $text = implode(' ', array_map(fn($o) => implode(' ', array_map('cs_shell_word', $o['words'])), $opts));
+    return [cs_finding('param', $pre . '*', $label, "$where|shell|$text", ['where' => $where, 'template' => $text, 'had' => false, 'action' => '', 'refused' => 'shell'])];
+  }
   $have = [];
-  foreach ($mine as $o) if ($o['key'] !== '') $have[$o['key']] = $o['words'];
+  foreach ($mine as $o) if ($o['key'] !== '' && !array_key_exists($o['key'], $have)) $have[$o['key']] = cs_param_value($o);
+  $cmd = fn(array $l) => array_merge(...array_map(fn($o) => $o['words'], array_values(array_filter($l, fn($o) => $o['key'] === ''))) ?: [[]]);
+  $sameCommand = $where !== 'post' || $cmd($mine) === $cmd($theirs);
   $out = []; $seen = [];
-  foreach ($theirs as $o) {
+  foreach ($opts as $o) {
     $k = $o['key'];
-    if ($k === '' || isset($seen[$k]) || ($have[$k] ?? null) === $o['words']) continue;
+    if (isset($seen[$k]) || (array_key_exists($k, $have) && $have[$k] === cs_param_value($o))) continue;
     $seen[$k] = true;
+    $had = array_key_exists($k, $have);
     $text = implode(' ', array_map('cs_shell_word', $o['words']));
-    $out[] = cs_finding('param', 'param:' . $k, $k, $text, ['template' => $text, 'words' => $o['words'], 'had' => isset($have[$k])]);
+    /* a secret-like value is never shown, not even the template's example */
+    if (cs_param_secret($o)) $text = cs_param_shown($text);
+    $note = CS_PARAM_NOTES[cs_param_name($k)] ?? null;
+    $out[] = cs_finding('param', $pre . $k, $k, ($where === 'extra' ? '' : "$where|") . $text, ['where' => $where, 'template' => $text, 'words' => $o['words'], 'had' => $had,
+      'action' => $sameCommand ? ($had ? 'replace' : 'add') : '', 'refused' => $sameCommand ? '' : 'command', 'secret' => cs_param_secret($o)]
+      + ($note ? ['note' => $note[0], 'noteSource' => $note[1]] : []));
   }
   return $out;
+}
+/* Names of the options only old settings set, ex. ["--memory", "--tmpfs"]: names, never values. [] when either side uses the shell. */
+function cs_param_only(string $saved, string $tpl): array {
+  $mine = cs_param_list($saved); $theirs = cs_param_list($tpl);
+  if ($mine === null || $theirs === null) return [];
+  $t = array_flip(array_map(fn($o) => $o['key'], $theirs));
+  $out = [];
+  foreach ($mine as $o) if ($o['key'] !== '' && !isset($t[$o['key']])) $out[cs_param_name($o['key'])] = true;
+  return array_keys($out);
+}
+/* The template's own words on one option, for its finding, as ['reason' => text, 'reasonFrom' => changes or description],
+ * or [] when it says nothing about it: the first line of the template's <Changes> that names the
+ * option, else the first sentence of its description that does. $xml: the template file as fetched by the check
+ * (scripts/check.php), third-party text: no DOCTYPE or entity, tags and control characters out, 400 characters at most. */
+function cs_param_reason(string $xml, string $overview, array $f): array {
+  $name = cs_param_name((string)($f['label'] ?? ''));
+  $words = array_map('strval', (array)($f['words'] ?? []));
+  // a secret-like option is never shown, so neither is a line that could quote its value
+  if ($name === '' || $name === '--' || !empty($f['refused']) || !empty($f['secret'])) return [];
+  $hit = function (string $line) use ($name, $words, $f): bool {
+    if (stripos($line, (string)($f['template'] ?? "\0")) !== false) return true;
+    if ($words && stripos($line, implode(' ', $words)) !== false) return true;
+    return preg_match('/(^|[\s"\'`(])' . preg_quote($name, '/') . '([\s=:"\'`),.]|$)/', $line) === 1;
+  };
+  if ($xml !== '' && strlen($xml) <= CS_MAX_TEMPLATE && stripos($xml, '<!DOCTYPE') === false && stripos($xml, '<!ENTITY') === false) {
+    $prev = libxml_use_internal_errors(true);
+    $x = simplexml_load_string($xml, 'SimpleXMLElement', LIBXML_NONET);
+    libxml_clear_errors(); libxml_use_internal_errors($prev);
+    if ($x && isset($x->Changes)) {
+      foreach (preg_split('/\r\n|\r|\n/', strip_tags((string)$x->Changes)) as $line) {
+        $line = trim(preg_replace('/^\s*[-*]\s*/', '', $line));
+        if ($line !== '' && $hit($line)) return ['reason' => cs_text($line, 400), 'reasonFrom' => 'changes'];
+      }
+    }
+  }
+  foreach (preg_split('/(?<=[.!?])\s+/', $overview) as $sentence) if (trim($sentence) !== '' && $hit($sentence)) return ['reason' => cs_text(trim($sentence), 400), 'reasonFrom' => 'description'];
+  return [];
 }
 /* The GitHub account a raw template address lives in, '' when it is not on raw.githubusercontent.com. */
 function cs_url_owner(string $u): string {
@@ -454,7 +529,13 @@ function cs_app(array $t, array $idx, ?int $http, array $history = [], array $im
     }
   }
   if ($app === null) return $r;
-  foreach (cs_param_findings((string)($t['extra'] ?? ''), (string)($app['ExtraParams'] ?? '')) as $f) $r['findings'][] = $f;
+  $r['paramOnly'] = [];
+  foreach (CS_PARAM_WHERE as $w => [, , $k]) {
+    foreach (cs_param_findings((string)($t[$w] ?? ''), (string)($app[$k] ?? ''), $w) as $f) $r['findings'][] = $f;
+    /* how many, not which: the report holds no word of old settings (the page shows the names only in Unraid's form) */
+    if ($only = cs_param_only((string)($t[$w] ?? ''), (string)($app[$k] ?? ''))) $r['paramOnly'][$w] = count($only);
+  }
+  $r['changeLog'] = !empty($app['ChangeLog']);
   if (cs_repo_full((string)$app['Repository']) !== cs_repo_full($t['repository'])) {
     $r['findings'][] = cs_finding('image', 'repository', (string)$app['Repository'], (string)$app['Repository'], ['saved' => $t['repository'],
       'savedState' => cs_state_word($images[$t['repository']] ?? ''), 'templateState' => cs_state_word($images[(string)$app['Repository']] ?? '')]);
@@ -571,8 +652,19 @@ function cs_diagnosis(array $a, array $f): string {
       if ($f['key'] === 'other') return ($moved ? 'The address in old settings ' . (!empty($f['answers']) ? 'still answers, but it ' : '') . 'is not the one Community Applications lists.' . $moved : 'Community Applications lists this template at another address.' . $account) . $runs;
       return 'Old settings have no template address, so it can only be matched by its image.' . $runs;
     case 'param':
-      return 'The template sets ' . $f['template'] . ' in Extra Parameters, and old settings ' . (!empty($f['had']) ? 'set ' . $f['label'] . ' otherwise' : 'do not set ' . $f['label'])
-        . '. Docker reads these when the container is created. Upgrade keeps yours unless you answer that it should take the template\'s.';
+      $where = CS_PARAM_WHERE[$f['where'] ?? 'extra'][1] ?? 'Extra Parameters';
+      if (($f['refused'] ?? '') === 'shell')
+        return 'Your ' . $where . ' use the shell for more than plain words (ex. $( ), a pipe, a ; or a # comment), so Chronostasis does not compare them option by option and offers no change to them. The template sets: '
+          . $f['template'] . '. Compare the two in Unraid\'s form (Docker tab, Edit) if you want the template\'s.';
+      $t = 'The template sets ' . $f['template'] . ' in ' . $where . ', and old settings ' . (!empty($f['had']) ? 'set ' . $f['label'] . ' otherwise.' : 'do not set ' . $f['label'] . '.');
+      $t .= ($f['where'] ?? '') === 'post' ? ' Post Arguments go after the image: the container\'s own program reads them.' : ' Docker reads these when the container is created.';
+      if (($f['reason'] ?? '') !== '') $t .= ' The template\'s ' . (($f['reasonFrom'] ?? '') === 'changes' ? 'change log' : 'description') . ' says: "' . $f['reason'] . '"';
+      /* Docker's note (f.note) is shown once, under the comparison, with its link (chronostasis.js) */
+      if (empty($f['had'])) $t .= ' Chronostasis can\'t tell whether the template added this after you installed the app or you took it out: the template history index records fields, not ' . $where . '. The Template history link shows when the template changed.';
+      if (($f['refused'] ?? '') === 'command')
+        return $t . ' Your Post Arguments start with other words than the template\'s (the command the container runs), so adding an option could change what runs: Chronostasis offers no change here. Compare the two in Unraid\'s form if you want the template\'s.';
+      if (($f['action'] ?? '') === 'add') return $t . ' Add to ' . $where . ' puts only these words at the end of yours; your own words stay as they are. Nothing changes until you press Apply in Unraid\'s form, which recreates the container with them.';
+      return $t . ' Upgrade keeps yours unless you answer that it should take the template\'s.';
     case 'moderation':
       $what = in_array($f['key'], ['deprecated', 'blacklisted'], true) ? 'This is how Community Applications marks the app in its feed.'
         : 'Community Applications moderators attach this note to the app; the Apps tab shows it under "Attention:" in the app\'s info window.';

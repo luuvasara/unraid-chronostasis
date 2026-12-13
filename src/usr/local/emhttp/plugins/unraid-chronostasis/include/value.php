@@ -32,11 +32,12 @@ function cs_read_value(string $file, string $key): ?array {
   libxml_clear_errors(); libxml_use_internal_errors($prev);
   if (!$x) return null;
   $out = ['state' => 'absent'];
-  /* an Extra Parameters option (cs_param_findings): its words in old settings */
-  if (strncmp($key, 'param:', 6) === 0) {
-    $l = cs_param_list(trim((string)$x->ExtraParams));
+  /* an Extra Parameters or Post Arguments option (cs_param_findings): its words in old settings; a secret-like one is hidden */
+  foreach (['param:' => 'ExtraParams', 'post:' => 'PostArgs'] as $pre => $tag) {
+    if (strncmp($key, $pre, strlen($pre)) !== 0) continue;
+    $l = cs_param_list(trim((string)$x->$tag));
     if ($l === null) return null;
-    foreach ($l as $o) if ($o['key'] === substr($key, 6)) $out = ['state' => 'value', 'value' => implode(' ', array_map('cs_shell_word', $o['words']))];
+    foreach ($l as $o) if ($o['key'] === substr($key, strlen($pre))) $out = cs_param_secret($o) ? ['state' => 'hidden'] : ['state' => 'value', 'value' => implode(' ', array_map('cs_shell_word', $o['words']))];
     return $out;
   }
   foreach ($x->Config as $c) {

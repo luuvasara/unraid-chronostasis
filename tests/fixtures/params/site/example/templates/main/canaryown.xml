@@ -1,0 +1,11 @@
+<?xml version="1.0"?>
+<Container version="2"><Name>canaryown</Name><Repository>example/canaryown</Repository><Network>bridge</Network>
+<ExtraParams>--tmpfs=/run</ExtraParams>
+<PostArgs></PostArgs>
+<Changes>
+### 2026-12-13
+- Add --tmpfs=/run to Extra Parameters: the app no longer stops after a restart. Existing installs: add --tmpfs=/run to Extra Parameters by hand.
+- Example data: other change.
+</Changes>
+<Config Name="Config" Target="/config" Default="/mnt/user/appdata/canaryown" Mode="rw" Type="Path" Required="false" Mask="false">/mnt/user/appdata/canaryown</Config>
+</Container>

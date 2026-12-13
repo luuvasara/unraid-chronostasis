@@ -10,6 +10,7 @@ php "$HERE/tests/upgrade-test.php" || fail=1
 php "$HERE/tests/hostile-test.php" || fail=1
 php "$HERE/tests/registry-test.php" || fail=1
 php "$HERE/tests/review-test.php" || fail=1
+php "$HERE/tests/param-test.php" || fail=1
 php "$HERE/tests/timetable-facts-test.php" || fail=1
 php "$HERE/tests/plugins-text-test.php" || fail=1
 for f in "$P"/include/*.php "$P"/scripts/*.php; do php -l "$f" >/dev/null || bad "php -l $f"; done

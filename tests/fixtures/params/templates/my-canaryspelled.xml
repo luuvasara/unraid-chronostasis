@@ -1,0 +1,7 @@
+<?xml version="1.0"?>
+<Container version="2"><Name>canaryspelled</Name><Repository>example/canaryspelled</Repository><Network>bridge</Network>
+<TemplateURL>https://raw.githubusercontent.com/example/templates/main/canaryspelled.xml</TemplateURL>
+<ExtraParams>--tmpfs /run</ExtraParams>
+<PostArgs></PostArgs>
+<Config Name="Config" Target="/config" Default="/mnt/user/appdata/canaryspelled" Mode="rw" Type="Path" Required="false" Mask="false">/mnt/user/appdata/canaryspelled</Config>
+</Container>

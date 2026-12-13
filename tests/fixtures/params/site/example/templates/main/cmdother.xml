@@ -1,0 +1,6 @@
+<?xml version="1.0"?>
+<Container version="2"><Name>cmdother</Name><Repository>example/cmdother</Repository><Network>bridge</Network>
+<ExtraParams></ExtraParams>
+<PostArgs>server --log-level info</PostArgs>
+<Config Name="Config" Target="/config" Default="/mnt/user/appdata/cmdother" Mode="rw" Type="Path" Required="false" Mask="false">/mnt/user/appdata/cmdother</Config>
+</Container>

@@ -1,0 +1,7 @@
+<?xml version="1.0"?>
+<Container version="2"><Name>canaryshell</Name><Repository>example/canaryshell</Repository><Network>bridge</Network>
+<TemplateURL>https://raw.githubusercontent.com/example/templates/main/canaryshell.xml</TemplateURL>
+<ExtraParams>--label example.id=$(id -u)</ExtraParams>
+<PostArgs></PostArgs>
+<Config Name="Config" Target="/config" Default="/mnt/user/appdata/canaryshell" Mode="rw" Type="Path" Required="false" Mask="false">/mnt/user/appdata/canaryshell</Config>
+</Container>

@@ -7,7 +7,7 @@
 set -uo pipefail
 HERE=$(cd "$(dirname "$0")/.." && pwd)
 rc=0
-for t in unit.sh render/render-test.sh render/plugins-test.sh render/list-test.sh render/address-test.sh; do
+for t in unit.sh render/render-test.sh render/plugins-test.sh render/list-test.sh render/address-test.sh render/param-test.sh; do
   echo "=== $t"; bash "$HERE/tests/$t" || rc=1
 done
 echo "=== run-tests rc=$rc"; exit $rc

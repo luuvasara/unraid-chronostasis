@@ -1,0 +1,7 @@
+<?xml version="1.0"?>
+<Container version="2"><Name>canaryquoted</Name><Repository>example/canaryquoted</Repository><Network>bridge</Network>
+<TemplateURL>https://raw.githubusercontent.com/example/templates/main/canaryquoted.xml</TemplateURL>
+<ExtraParams>--label &quot;example.note=two words&quot;</ExtraParams>
+<PostArgs></PostArgs>
+<Config Name="Config" Target="/config" Default="/mnt/user/appdata/canaryquoted" Mode="rw" Type="Path" Required="false" Mask="false">/mnt/user/appdata/canaryquoted</Config>
+</Container>

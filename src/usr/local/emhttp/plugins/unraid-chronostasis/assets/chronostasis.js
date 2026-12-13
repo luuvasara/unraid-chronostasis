@@ -38,6 +38,9 @@
     'Keep my image': 'Keeps the image in your settings and stops asking. Press again to undo.',
     'Use the template\'s': 'Puts the template\'s words for this option in Extra Parameters of the upgraded settings; your other options stay.' + APPLY_ONLY,
     'Keep mine': 'Keeps this option as it is in your settings and stops asking. Press again to undo.',
+    'Add to Extra Parameters': 'Puts the template\'s words for this option at the end of Extra Parameters in the upgraded settings; your own words stay exactly as they are.' + APPLY_ONLY,
+    'Add to Post Arguments': 'Puts the template\'s words for this option at the end of Post Arguments in the upgraded settings; your own words stay exactly as they are.' + APPLY_ONLY,
+    'Leave it out of mine': 'Leaves this option out of your settings and stops asking. Press again to undo.',
     'Keep the old variable as it is': 'Upgrade leaves the old variable and its value as they are and stops asking. The app may not read it under that name. Press again to undo.',
     'Move my value to the new name': 'Upgrade gives your value to the variable under its new name, with the template\'s description and default. This is also what happens if you do not answer.',
     'Yes, same field': 'Treats them as one field: your value goes under the template\'s key in the upgraded settings.' + APPLY_ONLY,
@@ -117,7 +120,10 @@
   var GROUP_TIPS = {
     moderation: 'A note Community Applications keeps for this app in its feed (ModeratorComment, or deprecated or blacklisted). The Apps tab shows it under "Attention:" when you open the app\'s info. It is here because it concerns an app you run.'
   };
-  function kindName(f) { return f.kind === 'new' && f.warn ? 'Required, no default' : kinds[f.kind]; }
+  function kindName(f) { return f.kind === 'new' && f.warn ? 'Required, no default' : f.kind === 'param' ? paramWhere(f) : kinds[f.kind]; }
+  function paramWhere(f) { return f.where === 'post' ? 'Post Arguments' : 'Extra Parameters'; }
+  /* the words of a Extra Parameters or Post Arguments answer: Add to ... for an option old settings lack */
+  function paramAnswer(f, type) { return type === 'param' ? (f.action === 'add' ? 'Add to ' + paramWhere(f) : ANSWERS.param.text) : type === 'keep' ? (f.action === 'add' ? 'Leave it out of mine' : KEEP_WORDS.param) : ''; }
   /* Unraid's form (CreateDocker.php, makeConfig) shows a Variable whose default holds "|" as a list of the parts, ex.
      yes|no, and selects the value when it is one of them, else the first: the first part is what Apply saves. Other types
      keep the "|" as text. include/upgrade.php has the same rule and words (cs_list_choices, cs_list_hint). */
@@ -189,7 +195,11 @@
         + (g === 'imageSavedGone' ? ', yours can\'t be pulled any more' : g === 'imageTemplateGone' ? ', the template\'s can\'t be pulled any more' : '');
     }
     if (f.kind === 'moderation') return f.label + ': ' + f.text;
-    if (f.kind === 'param') return 'The template sets ' + f.template + (f.had ? '; old settings set ' + f.label + ' otherwise' : '; old settings do not set ' + f.label);
+    if (f.kind === 'param') {
+      var pre = f.where === 'post' ? 'Post Arguments: the template sets ' : 'The template sets ';
+      if (f.refused === 'shell') return paramWhere(f) + ' in old settings use the shell, so they are not compared; the template sets ' + f.template;
+      return pre + f.template + (f.had ? '; old settings set ' + f.label + ' otherwise' : '; old settings do not set ' + f.label);
+    }
     if (f.kind === 'renamed') return 'Variable ' + f.from + ' in old settings, ' + f.label + ' in the template (' + f.name + ')';
     var t = f.type ? f.type + ' ' + f.label : f.label;
     if (f.kind === 'new' && f.required) t += ' (required)';
@@ -361,6 +371,11 @@
     }
     (a.moved || []).forEach(function (m) {
       d.appendChild(el('p', 'cs-muted', 'Template now maps ' + (m.name || m.type) + ' to ' + m.template + ' (yours: ' + m.saved + '); your setting is kept.'));
+    });
+    Object.keys(a.paramOnly || {}).forEach(function (w) {
+      var n = a.paramOnly[w];
+      d.appendChild(el('p', 'cs-muted', 'Your ' + (w === 'post' ? 'Post Arguments' : 'Extra Parameters') + ' set ' + n + (n === 1 ? ' option' : ' options') + ' the template does not set. You may have added '
+        + (n === 1 ? 'it' : 'them') + ', or the template may have dropped ' + (n === 1 ? 'it' : 'them') + '; Chronostasis can\'t tell, and nothing changes ' + (n === 1 ? 'it' : 'them') + '. They are in Unraid\'s form (Docker tab, Edit).'));
     });
     if ((a.disabledFields || []).length) {
       d.appendChild(el('p', 'cs-muted', 'Turned off in old settings, so not compared: ' + a.disabledFields.join(', ')));
@@ -547,7 +562,7 @@
     var cur = answers[f.id], next = cur && cur.type === type ? null : type;
     var was = cur && ANSWERS[cur.type].dismiss, now = next && ANSWERS[next].dismiss;
     if (cur && cur.type === 'same') unmatch(f);
-    if (next) answers[f.id] = { type: next, app: it.a.name, label: answerLabel(f) }; else delete answers[f.id];
+    if (next) answers[f.id] = { type: next, app: it.a.name, label: answerLabel(f), words: f.kind === 'param' ? paramAnswer(f, next) : '' }; else delete answers[f.id];
     if (was && !now) post({ action: 'restore', id: f.id, fp: f.fp }).then(load);
     if (now && !was) post({ action: 'dismiss', id: f.id, fp: f.fp }).then(load);
     walkDraw();
@@ -690,15 +705,21 @@
     } else if (f.kind === 'param') {
       walk.appendChild(box);
       var prun = previewRun, paintParam = function (v) { pv.textContent = ''; cmp(pv, ['', 'Words'], [['Old settings', f.label, v, v !== null && v.charAt(0) === '(' ], ['Template', f.label, f.template, false]]); };
-      paintParam('...');
-      post({ action: 'value', app: a.name, key: f.key }).then(function (r) {
-        if (prun !== previewRun) return;
-        paintParam(!r.ok ? '(could not be read)' : r.state === 'value' ? r.value : '(not set)');
-      });
-      answerBtn('cs-useparam', ANSWERS.param.text, ans && ans.type === 'param', function () { setAnswer(f, it, 'param'); });
-      answerBtn('cs-keep', 'Keep mine', ans && ans.type === 'keep', function () { setAnswer(f, it, 'keep'); });
+      if (f.refused === 'shell') cmp(pv, ['', 'Words'], [['Old settings', paramWhere(f), '(not shown: they use the shell)', true], ['Template', paramWhere(f), f.template, false]]);
+      else {
+        paintParam('...');
+        post({ action: 'value', app: a.name, key: f.key }).then(function (r) {
+          if (prun !== previewRun) return;
+          paintParam(!r.ok ? '(could not be read)' : r.state === 'value' ? r.value : r.state === 'hidden' ? '(hidden: looks like a secret)' : '(not set)');
+        });
+      }
+      if (f.note && safeUrl(f.noteSource)) { var dn = el('p', 'cs-muted'); dn.appendChild(el('span', '', 'Docker on ' + f.label.split(' ')[0] + ': ' + f.note + ' ')); dn.appendChild(link(f.noteSource, 'Docker documentation')); below.push(dn); }
+      if (f.action) {
+        answerBtn('cs-useparam', paramAnswer(f, 'param'), ans && ans.type === 'param', function () { setAnswer(f, it, 'param'); });
+        answerBtn('cs-keep', paramAnswer(f, 'keep'), ans && ans.type === 'keep', function () { setAnswer(f, it, 'keep'); });
+      }
     }
-    if (ans) answerRow.appendChild(el('span', 'cs-your', 'Your answer: ' + (ans.type === 'keep' && KEEP_WORDS[f.kind] || ANSWERS[ans.type].text)));
+    if (ans) answerRow.appendChild(el('span', 'cs-your', 'Your answer: ' + (f.kind === 'param' && paramAnswer(f, ans.type) || ans.type === 'keep' && KEEP_WORDS[f.kind] || ANSWERS[ans.type].text)));
     if (!answerRow.childNodes.length) box.removeChild(answerRow);
     if (fieldKinds[f.kind]) box.appendChild(el('p', 'cs-muted', PREVIEW_NOTE));
     below.forEach(function (n) { walk.appendChild(n); });
@@ -757,7 +778,7 @@
     if (endView === 'report') return drawReport(list2);
     walk.appendChild(el('h3', '', 'Finish: two things you can do next'));
     walk.appendChild(el('p', '', 'Nothing has changed so far. You can do either one, both or neither.'));
-    var rows = Object.keys(answers).map(function (id) { return answers[id].app + ': ' + answers[id].label + ': ' + ANSWERS[answers[id].type].text; })
+    var rows = Object.keys(answers).map(function (id) { return answers[id].app + ': ' + answers[id].label + ': ' + (answers[id].words || ANSWERS[answers[id].type].text); })
       .concat(Object.keys(rejected).map(function (k) { return rejected[k].app + ': ' + rejected[k].label + ': No, different, not a rename'; }))
       .concat(Object.keys(seenRenames).filter(function (id) { return !answers[id]; }).map(function (id) { return seenRenames[id]; }));
     var d = el('details'), sum = el('summary', '', 'Your answers and confirmed renames (' + rows.length + ')'); d.appendChild(sum);

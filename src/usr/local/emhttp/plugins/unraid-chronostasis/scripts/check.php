@@ -125,6 +125,34 @@ foreach ($tpls as $t) {
   $a['autoUpdated'] = cs_auto_updated($auto, $t['name']);
   $apps[] = $a;
 }
+/* The template's own reason for an option it sets in Extra Parameters or Post Arguments (cs_param_reason): its <Changes>
+   block, which the feed leaves out, so the template file is read from its address; only for apps with such a finding whose
+   template has a change log, at most CS_REASON_MAX files, 512 KiB each. A GET of a public file: nothing of yours is sent. */
+const CS_REASON_MAX = 25;
+function template_files(array $urls): array {
+  if (getenv('CS_NO_URLCHECK') || !$urls) return [];
+  $map = explode('=', (string)getenv('CS_URLCHECK_BASE'), 2);
+  $out = [];
+  foreach (array_slice(array_values(array_unique($urls)), 0, CS_REASON_MAX) as $u) {
+    $h = curl_init(count($map) === 2 && $map[0] !== '' && strpos($u, $map[0]) === 0 ? $map[1] . substr($u, strlen($map[0])) : $u);
+    curl_setopt_array($h, [CURLOPT_RETURNTRANSFER => true, CURLOPT_FOLLOWLOCATION => true, CURLOPT_MAXREDIRS => 3, CURLOPT_CONNECTTIMEOUT => 6, CURLOPT_TIMEOUT => 10,
+      CURLOPT_USERAGENT => 'unraid-chronostasis', CURLOPT_PROTOCOLS => CURLPROTO_HTTP | CURLPROTO_HTTPS, CURLOPT_REDIR_PROTOCOLS => CURLPROTO_HTTP | CURLPROTO_HTTPS,
+      CURLOPT_MAXFILESIZE => 512 << 10, CURLOPT_NOPROGRESS => false,
+      CURLOPT_XFERINFOFUNCTION => fn($c, $total, $now) => ($total > 512 << 10 || $now > 512 << 10) ? 1 : 0]);
+    $body = curl_exec($h); $code = (int)curl_getinfo($h, CURLINFO_RESPONSE_CODE);
+    if (PHP_VERSION_ID < 80000) curl_close($h);
+    if (is_string($body) && $code === 200 && strlen($body) <= 512 << 10) $out[$u] = $body;
+  }
+  return $out;
+}
+$want = [];
+foreach ($apps as $a) foreach ($a['findings'] as $f)
+  if ($f['kind'] === 'param' && empty($f['refused']) && empty($f['secret']) && !empty($a['changeLog']) && cs_http_url((string)$a['feedUrl']) !== '') $want[] = (string)$a['feedUrl'];
+if ($want) st('Reading the change logs of templates that set Extra Parameters');
+$files = template_files($want);
+foreach ($apps as &$a) foreach ($a['findings'] as &$f)
+  if ($f['kind'] === 'param') $f += cs_param_reason($files[(string)$a['feedUrl']] ?? '', (string)($a['overview'] ?? ''), $f);
+unset($a, $f);
 usort($apps, fn($a, $b) => strcasecmp($a['name'], $b['name']));
 // templates.json first, report.json last, both with this run's generation (cs_read_templates)
 $gen = bin2hex(random_bytes(8));

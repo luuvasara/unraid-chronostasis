@@ -1,0 +1,7 @@
+<?xml version="1.0"?>
+<Container version="2"><Name>cmdpad</Name><Repository>example/cmdpad</Repository><Network>bridge</Network>
+<TemplateURL>https://raw.githubusercontent.com/example/templates/main/cmdpad.xml</TemplateURL>
+<ExtraParams></ExtraParams>
+<PostArgs>server</PostArgs>
+<Config Name="Config" Target="/config" Default="/mnt/user/appdata/cmdpad" Mode="rw" Type="Path" Required="false" Mask="false">/mnt/user/appdata/cmdpad</Config>
+</Container>

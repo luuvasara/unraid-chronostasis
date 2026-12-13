@@ -2,6 +2,14 @@
 
 Copied by the build from the <CHANGES> block of unraid-chronostasis.plg; edit the .plg, not this file.
 
+## 2026.12.13a
+- Extra Parameters: an option the template sets and old settings do not, ex. --tmpfs=/run, now has the answer "Add to Extra Parameters". It puts only the template's words at the end of yours; your own words stay exactly as written, quotes included. The Upgrade page shows Extra Parameters before and after, and nothing changes until you press Apply in Unraid's form, which recreates the container. "Leave it out of mine" stops asking. An option you set another way keeps "Use the template's" or "Keep mine".
+- Fix: the same option written another way, ex. --tmpfs /run in old settings and --tmpfs=/run in the template, or -e TZ=UTC and --env=TZ=UTC, was shown as set otherwise. Options are now compared by their value, not their words.
+- Each Extra Parameters difference gives the template's own reason where it has one, read from the change log in the template file (or else its description), and a short note from Docker's documentation for --tmpfs, --restart, --init and --shm-size, with a link. Where the template history cannot tell whether the template added an option after you installed the app or you took it out, the card says so.
+- Extra Parameters that use the shell (ex. $( ), a pipe, a ; or a # comment), run over more than one line, or end in a backslash are not compared option by option and get no answer. The card says why and names the template's words; yours are not shown.
+- Post Arguments are compared the same way, as long as they start with the same command as the template's; when the command differs the card says so and offers no change.
+- Values of secret-like options (ex. -e API_KEY=..., --password, --token) are never shown on the page, in the upgrade rows or in the copied report: they read (hidden). Your Extra Parameters stay in the report only as a count of options the template does not set.
+
 ## 2026.12.12a
 - Fix: a template default written as a list, ex. yes|no, was shown as "yes|no". Unraid's form shows such a Variable as a list and sets the first choice when the value is not one of them, so the page now shows the value that will be set and the choices: "yes (a list: yes or no; Unraid picks the first)", with one line on why. For Default differs it says when your value is not one of the choices, as then the form shows the first one and Apply saves it. Masked fields still show nothing.
 - Fix: Include it on a Label or Path whose default holds a "|" (ex. Host(`a`) || Host(`b`)) wrote only the part before it. Only a Variable is a list in Unraid's form; other types now take the whole default.

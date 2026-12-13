@@ -1,0 +1,7 @@
+<?xml version="1.0"?>
+<Container version="2"><Name>canaryown</Name><Repository>example/canaryown</Repository><Network>bridge</Network>
+<TemplateURL>https://raw.githubusercontent.com/example/templates/main/canaryown.xml</TemplateURL>
+<ExtraParams>--memory=512m --cpus=1</ExtraParams>
+<PostArgs></PostArgs>
+<Config Name="Config" Target="/config" Default="/mnt/user/appdata/canaryown" Mode="rw" Type="Path" Required="false" Mask="false">/mnt/user/appdata/canaryown</Config>
+</Container>
