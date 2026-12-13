@@ -430,7 +430,7 @@ function cs_param_findings(string $saved, string $tpl, string $where = 'extra'):
   $sameCommand = $where !== 'post' || $cmd($mine) === $cmd($theirs);
   /* Post Arguments: after a bare -- every word is a plain word to the program, so an option put at the end would not be
      read as one; and the word after an option may be its value or the program's next word (server --verbose run), so
-     an option written with its value as a separate word is not replaced */
+     an option written with its value as a separate word, on either side, is neither added nor replaced */
   $endMark = $where === 'post' && in_array(['--'], array_map(fn($o) => $o['words'], array_merge($mine, $theirs)), true);
   $twoWords = fn(string $k) => $where === 'post' && (bool)array_filter(array_merge($mine, $theirs), fn($o) => $o['key'] === $k && count($o['words']) > 1);
   $out = []; $seen = [];
@@ -444,7 +444,7 @@ function cs_param_findings(string $saved, string $tpl, string $where = 'extra'):
     if (cs_param_secret($o)) $text = cs_param_shown($text);
     /* Docker's notes are about Docker's options: in Post Arguments the program reads --restart, not Docker */
     $note = $where === 'extra' ? (CS_PARAM_NOTES[cs_param_name($k)] ?? null) : null;
-    $refused = !$sameCommand ? 'command' : ($endMark || ($had && $twoWords($k)) ? 'words' : '');
+    $refused = !$sameCommand ? 'command' : ($endMark || $twoWords($k) ? 'words' : '');
     $out[] = cs_finding('param', $pre . $k, $k, ($where === 'extra' ? '' : "$where|") . $text, ['where' => $where, 'template' => $text, 'words' => $o['words'], 'had' => $had,
       'action' => $refused === '' ? ($had ? 'replace' : 'add') : '', 'refused' => $refused, 'secret' => cs_param_secret($o)]
       + ($note ? ['note' => $note[0], 'noteSource' => $note[1]] : []));

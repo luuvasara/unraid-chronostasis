@@ -86,7 +86,8 @@ function cs_http_handle(string $url, array $opts) {
   $ips = cs_public_ips($u['host'], fn() => $all);
   if (!$ips) return 'local';
   $map = explode('=', (string)getenv('CS_URLCHECK_BASE'), 2);
-  $base = [CURLOPT_FOLLOWLOCATION => false, CURLOPT_USERAGENT => 'unraid-chronostasis', CURLOPT_NOSIGNAL => true,
+  /* no proxy from the environment (http_proxy, https_proxy, all_proxy): a proxy resolves the name itself, past the pin */
+  $base = [CURLOPT_FOLLOWLOCATION => false, CURLOPT_USERAGENT => 'unraid-chronostasis', CURLOPT_NOSIGNAL => true, CURLOPT_PROXY => '',
     CURLOPT_PROTOCOLS => CURLPROTO_HTTP | CURLPROTO_HTTPS, CURLOPT_REDIR_PROTOCOLS => CURLPROTO_HTTP | CURLPROTO_HTTPS];
   if (count($map) === 2 && $map[0] !== '' && strpos($url, $map[0]) === 0) {
     $h = curl_init($map[1] . substr($url, strlen($map[0])));

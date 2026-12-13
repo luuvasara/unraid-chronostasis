@@ -136,7 +136,7 @@ Nothing is checked at install or at boot. Open **Settings, Chronostasis** and pr
 
 ## What a check does
 
-It reads the saved templates in `/boot/config/plugins/dockerMan/templates-user`, gets the Community Applications feed (or uses the copy Fix Common Problems downloaded in the last day), and asks each saved template address for its status. A template sets its own address, so only public addresses are asked: one that points to this server or your own network, directly or through a redirect, is shown as not asked. The report stays in RAM. On the flash drive it writes only in its own folder: the dismiss list, and the backups of old settings when you upgrade an app. The upgraded settings stay in RAM until Apply has worked.
+It reads the saved templates in `/boot/config/plugins/dockerMan/templates-user`, gets the Community Applications feed (or uses the copy Fix Common Problems downloaded in the last day), and asks each saved template address for its status. A template sets its own address, so only public addresses are asked: one that points to this server or your own network, directly or through a redirect, is shown as not asked, and these requests go without a proxy from the environment. The report stays in RAM. On the flash drive it writes only in its own folder: the dismiss list, and the backups of old settings when you upgrade an app. The upgraded settings stay in RAM until Apply has worked.
 
 ## License
 

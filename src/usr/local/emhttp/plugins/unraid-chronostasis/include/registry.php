@@ -84,7 +84,7 @@ function cs_registry_get(string $url, array $headers = [], float $timeout = CS_R
   if (!$ips) return [0, [], ''];
   $port = (int)($u['port'] ?? 443);
   $h = curl_init($url); $head = []; $body = '';
-  curl_setopt_array($h, [CURLOPT_RETURNTRANSFER => true, CURLOPT_FOLLOWLOCATION => false, CURLOPT_RESOLVE => [trim($u['host'], '[]') . ":$port:" . $ips[0]],
+  curl_setopt_array($h, [CURLOPT_RETURNTRANSFER => true, CURLOPT_FOLLOWLOCATION => false, CURLOPT_PROXY => '', CURLOPT_RESOLVE => [trim($u['host'], '[]') . ":$port:" . $ips[0]],
     CURLOPT_CONNECTTIMEOUT_MS => $ms, CURLOPT_TIMEOUT_MS => $ms, CURLOPT_NOSIGNAL => true, CURLOPT_USERAGENT => 'unraid-chronostasis',
     CURLOPT_PROTOCOLS => CURLPROTO_HTTPS, CURLOPT_HTTPHEADER => $headers,
     CURLOPT_MAXFILESIZE => 1 << 20, CURLOPT_NOPROGRESS => false,

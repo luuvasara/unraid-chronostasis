@@ -151,7 +151,7 @@
    "TemplateURL": "https://raw.githubusercontent.com/example/templates/main/cmdpad.xml",
    "Support": "https://forums.unraid.net/topic/9-cmdpad/",
    "Project": "https://example.org/cmdpad",
-   "Overview": "Cmdpad is an example app for example data. Post Arguments: server --log-level info prints one line per request.",
+   "Overview": "Cmdpad is an example app for example data. Post Arguments: server --log-level=info prints one line per request.",
    "Config": [
     {
      "@attributes": {
@@ -165,7 +165,7 @@
      }
     }
    ],
-   "PostArgs": "server --log-level info"
+   "PostArgs": "server --log-level=info"
   },
   {
    "Name": "cmdother",

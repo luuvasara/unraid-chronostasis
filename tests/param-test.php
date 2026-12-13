@@ -93,10 +93,10 @@ t(cs_param_shown('-ePASSWORD=x --password abc --token=def -e TZ=UTC') === '(hidd
 /* 7. Post Arguments: options only when the command is the same */
 $a = $app('cmdpad'); $p = $params($a);
 t(count($p) === 1 && $p[0]['key'] === 'post:--log-level' && $p[0]['where'] === 'post' && $p[0]['action'] === 'add', 'Post Arguments: the same command, a missing option: add');
-t(($p[0]['reason'] ?? '') === 'Post Arguments: server --log-level info prints one line per request.' && $p[0]['reasonFrom'] === 'description', "no change log: the reason from the template's description");
+t(($p[0]['reason'] ?? '') === 'Post Arguments: server --log-level=info prints one line per request.' && $p[0]['reasonFrom'] === 'description', "no change log: the reason from the template's description");
 $b = $build($a, [['id' => $p[0]['id'], 'type' => 'param']]);
-t($xml($b, 'PostArgs') === 'server --log-level info' && $xml($b, 'ExtraParams') === '' && $b['rows'][0]['head'] === 'Post Arguments: you answered Add to Post Arguments for --log-level', 'Add to Post Arguments');
-t($b['rows'][0]['old'][1] === '(hidden)' && $b['rows'][0]['new'][1] === '(hidden) --log-level info', 'the command words of Post Arguments are not shown');
+t($xml($b, 'PostArgs') === 'server --log-level=info' && $xml($b, 'ExtraParams') === '' && $b['rows'][0]['head'] === 'Post Arguments: you answered Add to Post Arguments for --log-level', 'Add to Post Arguments');
+t($b['rows'][0]['old'][1] === '(hidden)' && $b['rows'][0]['new'][1] === '(hidden) --log-level=info', 'the command words of Post Arguments are not shown');
 $p = $params($app('cmdother'));
 t(count($p) === 1 && $p[0]['refused'] === 'command' && $p[0]['action'] === '' && strpos($p[0]['why'], 'start with other words than the template') !== false, 'another command: shown, no action, says why');
 t(cs_param_findings('', 'server --log-level info', 'post')[0]['refused'] === 'command', 'no Post Arguments at all: another command too');
@@ -130,6 +130,14 @@ $c = $pf('server --log-level warn', 'server --log-level=info', 'post');
 t(count($c) === 1 && $c[0]['refused'] === 'words', 'control for two words: yours written with a separate value is not replaced either');
 $c = $pf('server --log-level=warn', 'server --log-level=info', 'post');
 t(count($c) === 1 && $c[0]['action'] === 'replace', 'control: both written --opt=value can be replaced');
+/* CodeRabbit round of 2026-12-13 (cr7) */
+$c = $pf('server', 'server --verbose run', 'post');
+t(count($c) === 1 && $c[0]['refused'] === 'words' && $c[0]['action'] === '', 'Post Arguments: an added option with a separate word (maybe the next command) is not added');
+$c = $pf('server', 'server --verbose=run', 'post');
+t(count($c) === 1 && $c[0]['refused'] === '' && $c[0]['action'] === 'add', 'control: the same option written --opt=value is added');
+$c = $pf('', '--tmpfs /run', 'extra');
+t(count($c) === 1 && $c[0]['action'] === 'add', 'control: Extra Parameters are Docker\'s own options, a separate value is still added');
+t(cs_param_shown('-lTOKEN=canary -lcom.example=x') === '(hidden) -lcom.example=x' && cs_param_shown('-eTOKEN=canary') === '(hidden)', 'compact -l with a secret-like name is hidden like compact -e; other labels stay');
 $f = $pf('', '--tmpfs=/run', 'extra')[0];
 t(cs_param_reason('<Container><Changes>- Add --tmpfs=/run and --token=canary' . "\n" . '- Add --tmpfs=/run so it starts</Changes></Container>', '', $f) === ['reason' => 'Add --tmpfs=/run so it starts', 'reasonFrom' => 'changes'], 'reason: a change-log line naming a secret-like option is skipped, the next one used');
 t(cs_param_reason('', 'Needs --tmpfs=/run with API_KEY=x.', $f) === [], 'reason: a description sentence naming a secret-like variable is not used');

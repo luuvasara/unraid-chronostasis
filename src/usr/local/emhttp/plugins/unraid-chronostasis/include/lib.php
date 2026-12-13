@@ -218,7 +218,7 @@ function cs_param_shown(string $s, bool $positional = true): string {
   if (!array_filter($l, $hide)) return $s;
   return implode(' ', array_map(function ($o) use ($hide) {
     if (!$hide($o)) return implode(' ', array_map('cs_shell_word', $o['words']));
-    if ($o['key'] === '' || preg_match('/^-e[^-]/', $o['words'][0])) return '(hidden)';
+    if ($o['key'] === '' || preg_match('/^-[el][^-]/', $o['words'][0])) return '(hidden)';
     $w0 = $o['words'][0]; $eq = strpos($w0, '=');
     $name = $eq !== false && strncmp($w0, '--', 2) === 0 ? substr($w0, 0, $eq) : $w0;
     $pre = preg_match('/^--(?:env|label) (.+)$/', $o['key'], $m) ? $m[1] . '=' : '';

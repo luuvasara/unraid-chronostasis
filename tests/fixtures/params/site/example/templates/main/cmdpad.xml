@@ -1,6 +1,6 @@
 <?xml version="1.0"?>
 <Container version="2"><Name>cmdpad</Name><Repository>example/cmdpad</Repository><Network>bridge</Network>
 <ExtraParams></ExtraParams>
-<PostArgs>server --log-level info</PostArgs>
+<PostArgs>server --log-level=info</PostArgs>
 <Config Name="Config" Target="/config" Default="/mnt/user/appdata/cmdpad" Mode="rw" Type="Path" Required="false" Mask="false">/mnt/user/appdata/cmdpad</Config>
 </Container>

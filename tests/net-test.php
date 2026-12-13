@@ -63,6 +63,16 @@ foreach (['ok.xml', 'to-relative', 'to-public', 'two'] as $p) {
   $st = cs_http_status(["$R/$p"]); $fl = cs_http_files(["$R/$p"], 4096);
   t(($st["$R/$p"] ?? null) === 200 && strpos($fl['files']["$R/$p"] ?? '', 'OK-BODY') !== false, "$p: public, answers 200 with the file");
 }
+/* a proxy from the environment would resolve the name itself, past the pin: no proxy is used. The inside stand-in plays
+ * the proxy; the control runs the net.php before this fix (dfa412d) in a child process with the same proxy */
+putenv("http_proxy=http://127.0.0.1:$in"); putenv("https_proxy=http://127.0.0.1:$in"); putenv("all_proxy=http://127.0.0.1:$in");
+$st = cs_http_status(["$R/ok.xml"]); $fl = cs_http_files(["$R/ok.xml"], 4096);
+t(($st["$R/ok.xml"] ?? null) === 200 && strpos($fl['files']["$R/ok.xml"] ?? '', 'OK-BODY') !== false && $inside() === '', 'a proxy set in the environment is not used: the checked address answers, the proxy gets nothing');
+$oldNet = (string)@file_get_contents("$H/tests/fixtures/net/old-net-dfa412d.php");
+file_put_contents("$W/old-net.php", str_replace("require_once __DIR__ . '/lib.php';", 'require_once ' . var_export("$P/include/lib.php", true) . ';', $oldNet));
+exec('php -r ' . escapeshellarg('require ' . var_export("$W/old-net.php", true) . '; echo json_encode(cs_http_status([' . var_export("$R/ok.xml", true) . ']));') . ' 2>&1', $o, $rc);
+t(strpos($oldNet, 'CURLOPT_PROXY') === false && $inside() !== '', 'control: the net.php before (dfa412d) sends the request to the proxy: ' . $inside() . ' rc=' . $rc);
+file_put_contents($hits, ''); putenv('http_proxy'); putenv('https_proxy'); putenv('all_proxy');
 $st = cs_http_status(["$R/missing.xml"]); t(($st["$R/missing.xml"] ?? null) === 404, 'a missing file still answers 404 (gone)');
 /* redirects that stop: a loop ends after CS_HTTP_HOPS, other schemes and user names are not followed */
 $st = cs_http_status(["$R/loop", "$R/to-file", "$R/to-userinfo"]); $fl = cs_http_files(["$R/loop", "$R/to-file", "$R/to-userinfo"], 4096);
@@ -123,6 +133,22 @@ if (getenv('CS_NET_LIVE')) {
   putenv('CS_TEST_DNS=pinned.invalid=' . cs_host_ips('raw.githubusercontent.com')[0]);
   $st = cs_http_status(['http://pinned.invalid/']);
   t(($st['http://pinned.invalid/'] ?? 0) > 0, 'live: curl connects to the checked address, not its own DNS answer (status ' . ($st['http://pinned.invalid/'] ?? 'none') . ')');
+  putenv('CS_TEST_DNS');
+  /* a registry request (https) with a proxy in the environment: the catcher writes the first line it gets (a proxy gets
+     CONNECT host:443); the registry answers directly. Control: registry.php before this fix (dfa412d), in a child process */
+  $cl = "$W/proxy-line.txt"; @unlink($cl); $cport = 18863;
+  $catcher = proc_open(['php', '-r', '$s = stream_socket_server("tcp://127.0.0.1:' . $cport . '"); while ($c = @stream_socket_accept($s, 30)) { file_put_contents(' . var_export($cl, true) . ', fgets($c), FILE_APPEND); fclose($c); }'], [], $pipes);
+  usleep(300000);
+  putenv("https_proxy=http://127.0.0.1:$cport"); putenv("all_proxy=http://127.0.0.1:$cport");
+  require_once "$P/include/registry.php";
+  [$code] = cs_registry_get('https://registry-1.docker.io/v2/');
+  t($code === 401 && !is_file($cl), 'live: a registry request goes to the registry, not to a proxy from the environment (status ' . $code . ')');
+  $oldReg = (string)@file_get_contents("$H/tests/fixtures/net/old-registry-dfa412d.php");
+  file_put_contents("$W/old-registry.php", str_replace(["require_once __DIR__ . '/lib.php';", "require_once __DIR__ . '/net.php';"], ['require_once ' . var_export("$P/include/lib.php", true) . ';', 'require_once ' . var_export("$P/include/net.php", true) . ';'], $oldReg));
+  exec('php -r ' . escapeshellarg('require ' . var_export("$W/old-registry.php", true) . '; echo cs_registry_get("https://registry-1.docker.io/v2/")[0];') . ' 2>&1', $o2, $rc2);
+  $line = trim((string)@file_get_contents($cl));
+  t(strpos($oldReg, 'CURLOPT_PROXY') === false && strpos($line, 'CONNECT registry-1.docker.io:443') === 0, 'control: registry.php before (dfa412d) went to the proxy: ' . $line);
+  putenv('https_proxy'); putenv('all_proxy'); proc_terminate($catcher); proc_close($catcher);
 }
 echo "$n tests, " . ($fail ? 'FAILED' : 'all passed') . "\n";
 exit($fail);
