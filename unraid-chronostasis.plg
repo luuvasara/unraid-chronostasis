@@ -2,12 +2,12 @@
 <!DOCTYPE PLUGIN [
   <!ENTITY name      "unraid-chronostasis">
   <!ENTITY author    "Chronostasis project">
-  <!ENTITY version   "2026.12.13a">
+  <!ENTITY version   "2026.12.13b">
   <!ENTITY gitURL    "https://raw.githubusercontent.com/luuvasara/unraid-chronostasis/main">
   <!ENTITY pluginURL "&gitURL;/&name;.plg">
   <!ENTITY pkg       "&name;-&version;-x86_64-1.txz">
   <!ENTITY pkgURL    "&gitURL;/packages/&pkg;">
-  <!ENTITY md5       "7407d2c427c58c3b34fffff9db754f57">
+  <!ENTITY md5       "4f07e29e16d7312fc9b8cd067c862711">
 ]>
 <!-- Compares saved Docker templates with Community Applications and helps upgrade them through Unraid's form.
      Bump &version; on EVERY change (YYYY.MM.DD plus an optional letter); build.sh fills in &md5; and makes CHANGELOG.md from <CHANGES>, the one place to write the changes.
@@ -16,6 +16,9 @@
         launch="Settings/Chronostasis" pluginURL="&pluginURL;" support="https://github.com/luuvasara/unraid-chronostasis/issues">
 
 <CHANGES>
+###2026.12.13b
+- Fix: "I did not press Apply" that could not be recorded (for example the flash drive is full) showed nothing, and the card stayed as it was. The page now says so, as Open does: "The answer could not be recorded, so nothing was changed." 2026.12.11a said Cancel did this, but the message was missing.
+- The note on Docker Hub's pull limit quotes Docker's pulls page: 100 pulls in 6 hours per IPv4 address or IPv6 /64 subnet without an account.
 ###2026.12.13a
 - Extra Parameters: an option the template sets and old settings do not, ex. --tmpfs=/run, now has the answer "Add to Extra Parameters". It puts only the template's words at the end of yours; your own words stay exactly as written, quotes included. The Upgrade page shows Extra Parameters before and after, and nothing changes until you press Apply in Unraid's form, which recreates the container. "Leave it out of mine" stops asking. An option you set another way keeps "Use the template's" or "Keep mine".
 - Fix: the same option written another way, ex. --tmpfs /run in old settings and --tmpfs=/run in the template, or -e TZ=UTC and --env=TZ=UTC, was shown as set otherwise. Options are now compared by their value, not their words, and mount options of your own on the same path count as set, ex. --tmpfs=/run:noexec,size=16m for a template's --tmpfs=/run (also -v and --device).
@@ -31,7 +34,7 @@
 - Template address: the card shows the address in your settings as text and the one Community Applications lists now as a link, and says that Unraid keeps the address with the settings but runs nothing from it, so the app is not affected. It is now one of the other differences, no longer one to check.
 - A template the same author moved (same image name, and the same GitHub account or support link) is said to be a move, with that evidence, whether the old address still answers or is gone (404). Where the GitHub account or the image differ, the card names the difference.
 - Upgrade for a template address: an upgrade takes the current address and its icon (before, the upgraded settings kept the old address, and Unraid's form keeps that field hidden). "Use the current address" is an upgrade on its own; "Keep the old address" leaves it. The reinstall advice is gone: Upgrade already saves a backup and opens Unraid's form, and Apply there recreates the container.
-- Image differs: both images are named with their registry (Docker Hub, ghcr.io) and a link to its page. The same image name on two registries is said plainly, without "check that this is the same app". Upgrade keeps your image unless you answer "Use the template's image"; for Docker Hub the card gives one sourced reason to change (100 pulls in 6 hours per IP address without an account).
+- Image differs: both images are named with their registry (Docker Hub, ghcr.io) and a link to its page. The same image name on two registries is said plainly, without "check that this is the same app". Upgrade keeps your image unless you answer "Use the template's image"; for Docker Hub the card gives one sourced reason to change (100 pulls in 6 hours per IPv4 address or IPv6 /64 subnet without an account, as Docker's pulls page says).
 - Extra Parameters are compared option by option, ex. --restart=always against the template's --restart=unless-stopped. Each option the template sets otherwise is one of the other differences, with "Use the template's" or "Keep mine"; your other options stay, and nothing changes unless you answer. Your own words are read for the page only and are not in the report.
 - The template name in the app's details links to the template, with its description in a tooltip.
 - Copied report: the template address line names both addresses, ex. "in use &lt;old&gt; (answers 404), current &lt;new&gt; (Community Applications lists it; the file moved)", with the same-author evidence where there is some. Before, a gone address said only "the one in use answers 404". A 410 is named as 410.

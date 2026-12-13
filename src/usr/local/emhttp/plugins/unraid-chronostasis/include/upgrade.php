@@ -520,16 +520,21 @@ function cs_upgrade_putback(string $app, string $file, bool $confirmed = false):
     return ['url' => cs_form_url($open)];
   }, CS_NOT_RECORDED);
 }
-function cs_upgrade_cancel(string $app): bool {
-  if (!cs_safe_name($app)) return false;
+const CS_CANCEL_NOT_RECORDED = ['ok' => false, 'error' => 'The answer could not be recorded, so nothing was changed.'];
+/* "I did not press Apply": ['ok' => true] when done; ['ok' => false] when the job is not waiting for the form (the next
+ * poll shows where it stands); CS_CANCEL_NOT_RECORDED when the job list could not be saved, which the page shows, as it
+ * shows CS_NOT_RECORDED for Open. */
+function cs_upgrade_cancel_answer(string $app): array {
+  if (!cs_safe_name($app)) return ['ok' => false];
   return cs_jobs_locked(function (array &$jobs) use ($app) {
-    if (($jobs[$app]['phase'] ?? '') !== 'form') return false;
-    if (empty($jobs[$app]['prior'])) { @unlink(cs_upgrade_file($app)); unset($jobs[$app]); return true; }
+    if (($jobs[$app]['phase'] ?? '') !== 'form') return ['ok' => false];
+    if (empty($jobs[$app]['prior'])) { @unlink(cs_upgrade_file($app)); unset($jobs[$app]); return ['ok' => true]; }
     $jobs[$app] = array_merge($jobs[$app], $jobs[$app]['prior']);
     unset($jobs[$app]['prior']);
-    return true;
-  }, false);
+    return ['ok' => true];
+  }, CS_CANCEL_NOT_RECORDED);
 }
+function cs_upgrade_cancel(string $app): bool { return cs_upgrade_cancel_answer($app)['ok'] === true; }
 
 /* No -e value goes on this command line, and the temporary name stays the only name. */
 function cs_recheck_args(array $args): array {

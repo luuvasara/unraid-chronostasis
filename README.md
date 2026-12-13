@@ -67,7 +67,7 @@ An image under the same name on two registries, ex. Docker Hub and ghcr.io, is n
 
 Extra Parameters and Post Arguments are compared option by option and by value, so `--tmpfs /run` and `--tmpfs=/run` are the same option. When the template sets an option old settings do not have, ex. `--tmpfs=/run`, you answer "Add to Extra Parameters" or "Leave it out of mine": Add puts only the template's words at the end of yours and leaves your own words as written. When it sets one another way, ex. `--restart=always` in old settings against `--restart=unless-stopped` in the template, you answer "Use the template's" or "Keep mine"; your other options stay. Each difference quotes the template's own reason where its change log or description gives one. Extra Parameters that use the shell (`$( )`, a pipe, `;`, a `#` comment, more than one line) are not compared and get no answer, and the card says why. Values of secret-like options are never shown.
 
-A different image or an Extra Parameters option changes only when you answer for it. The template address changes with any upgrade of the app, unless you answer "Keep the old address". All of these change only in the upgraded settings, which you review in Unraid's form before Apply. Where the template now comes from another GitHub account or names another image, the page names that difference first.
+A different image or an Extra Parameters option changes only when you answer for it. The template address changes with any upgrade of the app, unless you answer "Keep the old address". All of these change only in the upgraded settings, which you review in Unraid's form before Apply. Where the template now comes from another GitHub account or names another image, the card says so in its first lines, before the answers.
 
 ## Finish: upgrade or report
 
@@ -136,7 +136,7 @@ Nothing is checked at install or at boot. Open **Settings, Chronostasis** and pr
 
 ## What a check does
 
-It reads the saved templates in `/boot/config/plugins/dockerMan/templates-user`, gets the Community Applications feed (or uses the copy Fix Common Problems downloaded in the last day), and asks each saved template address for its status. A template sets its own address, so only public addresses are asked: one that points to this server or your own network, directly or through a redirect, is shown as not asked, and these requests go without a proxy from the environment. The report stays in RAM. On the flash drive it writes only in its own folder: the dismiss list, and the backups of old settings when you upgrade an app. The upgraded settings stay in RAM until Apply has worked.
+It reads the saved templates in `/boot/config/plugins/dockerMan/templates-user`, gets the Community Applications feed (or uses the copy Fix Common Problems downloaded in the last day), and asks each saved template address for its status. A template sets its own address, so only public addresses are asked: one that points to this server or your own network, directly or through a redirect, is shown as not asked, and these requests go without a proxy from the environment. The report stays in RAM. On the flash drive it writes only in its own folder: the dismiss list; when you upgrade an app, the backups of old settings and the job list `upgrades.json`, which records each upgrade you opened (its backup and where it stands) so the page can follow Apply in the other tab and offer Try again or Go back. The upgraded settings stay in RAM until Apply has worked.
 
 ## License
 

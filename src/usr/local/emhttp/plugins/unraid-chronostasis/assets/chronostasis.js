@@ -250,7 +250,7 @@
     imageRegistry: function (f) {
       var hub = !registryOf(f.saved) && registryOf(f.label), d = [];
       if (hub) {
-        d.push(document.createTextNode('One reason to change: Docker Hub allows 100 pulls in 6 hours per IP address without an account ('));
+        d.push(document.createTextNode('One reason to change: Docker Hub allows 100 pulls in 6 hours per IPv4 address or IPv6 /64 subnet without an account ('));
         d.push(link(HUB_LIMITS, 'Docker\'s documentation')); d.push(document.createTextNode('). An update check does not count as a pull.'));
       }
       return ['Old settings and the template name the same image, ' + imagePath(f.label) + ', on two registries: ' + registryName(f.saved) + ' in old settings, ' + registryName(f.label) + ' in the template. ' + IMAGE_UPGRADE,
@@ -938,7 +938,7 @@
       if (job) {
         box.appendChild(el('p', 'cs-muted', 'Waiting for Apply in the other tab. This page follows what happens.'));
         var cn = el('button', 'cs-mini', 'I did not press Apply'); cn.type = 'button';
-        cn.addEventListener('click', function () { post({ action: 'cancel', app: p.name }).then(pollJobs); });
+        cn.addEventListener('click', function () { err.textContent = ''; post({ action: 'cancel', app: p.name }).then(function (r) { if (r.error) err.textContent = r.error; return pollJobs(); }); });
         box.appendChild(cn);
       }
     });
@@ -1049,9 +1049,10 @@
     var w = el('div', 'cs-walk');
     w.appendChild(el('h3', '', job.app)); w.appendChild(el('p', '', text)); unreadNote(w, job);
     if (cancel) {
-      var cn = el('button', 'cs-mini', 'I did not press Apply'); cn.type = 'button';
-      cn.addEventListener('click', function () { post({ action: 'cancel', app: job.app }).then(pollJobs); });
-      w.appendChild(cn);
+      var cn = el('button', 'cs-mini', 'I did not press Apply'), cerr = el('p', 'cs-issue'); cn.type = 'button';
+      /* the answer could not be recorded: said here, as Open says it (the job is unchanged, so no poll redraws this) */
+      cn.addEventListener('click', function () { cerr.textContent = ''; post({ action: 'cancel', app: job.app }).then(function (r) { if (r.error) cerr.textContent = r.error; return pollJobs(); }); });
+      w.appendChild(cn); w.appendChild(cerr);
     }
     return w;
   }

@@ -77,7 +77,7 @@ if (in_array($a, ['plan', 'open', 'jobs', 'retry', 'cancel', 'putback', 'stoplog
     if (isset($r['warn'])) cs_out(200, ['ok' => false] + $r);
     cs_out(isset($r['url']) ? 200 : 409, isset($r['url']) ? ['ok' => true] + $r : ['ok' => false] + $r);
   }
-  if ($a === 'cancel') { $ok = cs_upgrade_cancel($app); cs_out($ok ? 200 : 409, ['ok' => $ok]); }
+  if ($a === 'cancel') { $r = cs_upgrade_cancel_answer($app); cs_out($r['ok'] ? 200 : 409, $r); }
   $answers = json_decode(is_string($_POST['answers'] ?? null) ? $_POST['answers'] : '', true);
   if (!is_array($answers)) cs_out(400, ['ok' => false, 'error' => 'invalid answers']);
   // one read of report.json: a check that ends between two reads would pair the findings of one run with the field data of the next

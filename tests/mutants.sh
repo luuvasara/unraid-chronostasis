@@ -51,7 +51,7 @@ if [ "$SUITE" = plugins ]; then
   mutant other-fs-kept "$P/include/conflicts.php" "return preg_match('/^[a-z0-9]{2,12}\$/', \$fs) && \$fs !== 'auto' && \$fs !== \$want;" "return false;" unit
   mutant weekday-at-check "$P/include/conflicts.php" "', first {{at:' . (int)\$x['window'][0] . '}}'" "', next ' . date('D H:i', (int)\$x['window'][0])" unit
   mutant age-at-check "$P/include/conflicts.php" "\"/boot{\$x[0]}, written {{at:\" . (\$this->now - \$x[1]) . '}}'" "\"/boot{\$x[0]}, \" . intdiv(\$x[1], 60) . ' min ago'" unit
-  mutant facts-raw "$P/include/plugins.php" "cc_h(cs_fact(\$x, \$now))" "cc_h(\$x)" unit
+  mutant facts-raw "$P/include/plugins.php" "cc_fact_html(cs_fact(\$x, \$now)," "cc_fact_html(\$x," unit
   mutant no-old-report-note "$P/include/plugins.php" "\$old = \$r && (\$t = strtotime" "\$old = false && (\$t = strtotime" unit
   mutant script-facts-raw "$P/scripts/conflicts.php" "cs_fact(\$x, time())" "\$x" unit
   mutant future-age "$P/include/lib.php" "if (\$t === false || \$t > \$now + 60) return '';" "if (\$t === false) return '';" unit

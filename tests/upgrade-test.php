@@ -267,6 +267,14 @@ $r = cs_upgrade_open($report()['apps'][0], $tpl, $answers);
 t(empty($r['url']) && !empty($r['error']), 'job file cannot be written: no form address, an error');
 t(glob(cs_jobs_file() . '.*') === [], 'and no temporary file is left behind');
 rmdir(cs_jobs_file()); $fresh();
+/* Cancel that cannot be recorded says so, as Open does, and the job stays (2026.12.13b); control: recorded, it is gone */
+$r = cs_upgrade_open($report()['apps'][0], $tpl, $answers); $cname = $report()['apps'][0]['name'];
+mkdir(cs_jobs_file() . '.' . getmypid());
+t(!empty($r['url']) && cs_upgrade_cancel_answer($cname) === CS_CANCEL_NOT_RECORDED && (cs_read_json(cs_jobs_file())[$cname]['phase'] ?? '') === 'form', 'Cancel not recorded: an error to show, the job stays');
+rmdir(cs_jobs_file() . '.' . getmypid());
+t(cs_upgrade_cancel_answer($cname) === ['ok' => true] && cs_read_json(cs_jobs_file()) === [], 'control: Cancel recorded, the job is gone');
+t(cs_upgrade_cancel_answer($cname) === ['ok' => false], 'Cancel with no job waiting for the form: not done, no error to show');
+$fresh();
 $fresh();
 /* a double-quoted $ or backtick is expanded by the shell Unraid uses, so the recheck must not run it (item 12) */
 t(cs_split_args('--label "x=$HOME"') === null && cs_split_args('--label "x=`id`"') === null, 'extra parameters: $ and a backtick inside double quotes are not run');

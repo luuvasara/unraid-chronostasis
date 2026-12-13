@@ -24,6 +24,7 @@ CS_TEST_DNS=raw.githubusercontent.com=185.199.108.133 CS_URLCHECK_BASE="https://
 env THEME=black WEBROOT="$WR" WEBGUI= CS_VARINI="$R/var.ini" CS_TEMPLATES="$R/tpl" CS_CACHE="$R/cache" CS_RUN="$R/run" CS_CONFIG="$R/config" \
   CS_DOCKER="$HERE/tests/render/fake-docker.sh" CS_FAKE_DOCKER="$R/fake" CS_SETTLE=0 CS_UP=0 CS_SCRIPT=/bin/true CS_PLUGIN_VERSION=2026.11.05 CS_UNRAID_VERSION=7.3.4 \
   php -S 127.0.0.1:"$PORT" -t "$WR" "$HERE/tests/render/router.php" >"$R/php.log" 2>&1 & PIDS+=($!)
+SRV=$!   # the page's server: its PHP writes the job list as <file>.<this pid> first (cs_write_json)
 for _ in $(seq 1 50); do curl -s -o /dev/null "http://127.0.0.1:$PORT/" && break; sleep 0.1; done
 chrome() { google-chrome --headless=new --disable-gpu --no-first-run --no-default-browser-check --hide-scrollbars --no-sandbox \
              --user-data-dir="$(mktemp -d "$W/chrome-profile.XXXXXX")" --virtual-time-budget=6000 "$@" 2>/dev/null; }
@@ -63,10 +64,26 @@ grep -qF 'The differences on this page are with the template at the current addr
 G2=$(python3 -I -c 'import re,sys,html; print(re.sub(r"\s+"," ",html.unescape(re.sub(r"<[^>]+>"," ",sys.stdin.read()))))' <<<"$(chrome --dump-dom "http://127.0.0.1:$PORT/?do=%23cs-walkother,find:olduser")")
 grep -qF 'Not the same: another GitHub account: newuser (yours: olduser).' <<<"$G2" && grep -qF 'The upgraded settings then follow that template, from another GitHub account.' <<<"$G2" && grep -qF 'Use the current address' <<<"$G2" && ok "walk: another account named, same upgrade offered" || bad "walk other: $G2"
 G3=$(python3 -I -c 'import re,sys,html; print(re.sub(r"\s+"," ",html.unescape(re.sub(r"<[^>]+>"," ",sys.stdin.read()))))' <<<"$(chrome --dump-dom "http://127.0.0.1:$PORT/?do=%23cs-walkstart,find:Image%20differs")")
-grep -qF 'on two registries: Docker Hub in old settings, ghcr.io in the template. Upgrade keeps your image unless you answer Use the template'"'"'s image.' <<<"$G3" && grep -qF 'Keep my image' <<<"$G3" && grep -qF 'Docker Hub allows 100 pulls in 6 hours per IP address without an account' <<<"$G3" && ok "walk: image on two registries, with the sourced reason" || bad "walk image: $G3"
+grep -qF 'on two registries: Docker Hub in old settings, ghcr.io in the template. Upgrade keeps your image unless you answer Use the template'"'"'s image.' <<<"$G3" && grep -qF 'Keep my image' <<<"$G3" && grep -qF 'Docker Hub allows 100 pulls in 6 hours per IPv4 address or IPv6 /64 subnet without an account' <<<"$G3" && ok "walk: image on two registries, with the sourced reason" || bad "walk image: $G3"
 G4=$(python3 -I -c 'import re,sys,html; print(re.sub(r"\s+"," ",html.unescape(re.sub(r"<[^>]+>"," ",sys.stdin.read()))))' <<<"$(chrome --dump-dom "http://127.0.0.1:$PORT/?do=%23cs-walkother,find:Extra%20Parameters")")
 grep -qE 'Old settings --restart --restart= ?always' <<<"$G4" && grep -qE 'Template --restart --restart= ?unless-stopped' <<<"$G4" && grep -qF "Use the template's" <<<"$G4" && grep -qF 'Keep mine' <<<"$G4" && ok "walk: Extra Parameters, yours read on request, both answers" || bad "walk param: $G4"
 has 'The template sets --restart=unless-stopped; old settings set --restart otherwise' && ! grep -qF 'always' <<<"$(python3 -I -c 'import json,sys; print(json.dumps(json.load(open(sys.argv[1]))))' "$R/cache/report.json")" && ok "card: Extra Parameters named, your words not in the report" || bad "param card"
 for t in "$T" "$G1" "$G2" "$G3" "$G4"; do grep -qiF 'reinstall' <<<"$t" && { bad "reinstall advice still shown"; break; }; done; grep -qiF 'reinstall' <<<"$T$G1$G2$G3$G4" || ok "no reinstall advice anywhere"
+# "I did not press Apply" when the job list cannot be saved (ex. a full flash drive): the page says so, as Open does, and
+# the job stays; control: with a writable job list the same click removes the job and says nothing. The job comes from
+# Open through the page's own endpoint; a folder in the place of the temporary file makes the save fail, reads still work.
+echo "aaa|running|2020-01-01T00:00:00.000Z|dockerman||bridge|0|" >"$R/fake/c/mirrorbox"
+AID=$(python3 -I -c 'import json,sys; r=json.load(open(sys.argv[1])); print([f["id"] for a in r["apps"] if a["name"]=="mirrorbox" for f in a["findings"] if f["kind"]=="address"][0])' "$R/cache/report.json")
+act() { curl -s -X POST "http://127.0.0.1:$PORT/plugins/unraid-chronostasis/include/action.php" --data-urlencode csrf_token=TOKEN123 "$@"; }
+phase() { act --data-urlencode action=jobs | python3 -I -c 'import json,sys; print(",".join(j["app"] + ":" + j["phase"] for j in json.load(sys.stdin)["jobs"]))'; }
+O=$(act --data-urlencode action=open --data-urlencode app=mirrorbox --data-urlencode "answers=[{\"id\":\"$AID\",\"type\":\"address\"}]")
+grep -q '"url"' <<<"$O" && [ "$(phase)" = mirrorbox:form ] && ok "Open records the job, waiting for the form" || bad "open for cancel: $O $(phase)"
+CX=%23cs-jobs%20.cs-mini; NOREC='The answer could not be recorded, so nothing was changed.'
+mkdir "$R/config/upgrades.json.$SRV"
+C1=$(python3 -I -c 'import re,sys,html; print(re.sub(r"\s+"," ",html.unescape(re.sub(r"<[^>]+>"," ",sys.stdin.read()))))' <<<"$(chrome --dump-dom "http://127.0.0.1:$PORT/?do=$CX")")
+grep -qF "$NOREC" <<<"$C1" && [ "$(phase)" = mirrorbox:form ] && ok "I did not press Apply, not recorded: the page says so, the job stays" || bad "cancel not recorded: no message ($(phase))"
+rmdir "$R/config/upgrades.json.$SRV"
+C2=$(python3 -I -c 'import re,sys,html; print(re.sub(r"\s+"," ",html.unescape(re.sub(r"<[^>]+>"," ",sys.stdin.read()))))' <<<"$(chrome --dump-dom "http://127.0.0.1:$PORT/?do=$CX")")
+! grep -qF "$NOREC" <<<"$C2" && [ -z "$(phase)" ] && ok "control: recorded, the job is gone and nothing is said" || bad "cancel control: $(phase)"
 grep -q 'PHP \(Warning\|Fatal\|Notice\|Deprecated\)' "$R/php.log" "$W/check.log" && bad "PHP messages" || ok "no PHP warnings"
 [ "$fail" = 0 ] && echo "address-test: ALL PASSED" || echo "address-test: FAILED"; exit "$fail"
