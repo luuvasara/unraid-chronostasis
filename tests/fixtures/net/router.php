@@ -11,6 +11,8 @@ $in = (string)getenv('NET_INSIDE');
 $go = ['/to-loopback' => "http://127.0.0.1:$in/secret", '/to-loopback6' => "http://[::1]:$in/secret", '/to-name' => "http://inside.example:$in/secret",
        '/to-relative' => '/ok.xml', '/to-public' => 'https://raw.githubusercontent.com/ok.xml', '/two' => '/to-relative', '/loop' => '/loop',
        '/to-file' => 'file:///etc/passwd', '/to-userinfo' => 'https://x:y@raw.githubusercontent.com/ok.xml'];
+/* a slow chain: each hop waits 0.8 s, then /slow1 -> /slow2 -> /slow3 -> /ok.xml (2.4 s and more in all) */
+if (preg_match('~^/slow([123])$~', $p, $m)) { usleep(800000); header('Location: ' . ($m[1] === '3' ? '/ok.xml' : '/slow' . ($m[1] + 1)), true, 302); return true; }
 if (isset($go[$p])) { header('Location: ' . $go[$p], true, 302); return true; }
 if ($p === '/ok.xml') { header('Content-Type: text/xml'); echo '<Container><Changes>OK-BODY</Changes></Container>'; return true; }
 http_response_code(404); echo 'nothing';

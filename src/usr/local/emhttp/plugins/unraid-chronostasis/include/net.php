@@ -10,9 +10,17 @@ require_once __DIR__ . '/lib.php';
 
 /* CS_HTTP_LOCAL (lib.php): what a request to a local address gives back instead of an HTTP status */
 const CS_HTTP_HOPS = 3;
+/* Seconds one address may take in all, its redirects included (CS_TEST_HTTP_TIME in the tests). */
+function cs_http_time(): float { return (float)(getenv('CS_TEST_HTTP_TIME') ?: 10); }
+/* The time options of one request that has to end by $end (microtime), or null when that time is up. */
+function cs_http_left(float $end): ?array {
+  $ms = (int)(($end - microtime(true)) * 1000);
+  return $ms < 1 ? null : [CURLOPT_CONNECTTIMEOUT_MS => min(6000, $ms), CURLOPT_TIMEOUT_MS => $ms];
+}
 
 /* Is $ip an address a request may go to: public unicast only. IPv4 inside IPv6 (::ffff:a.b.c.d) is judged as IPv4;
- * NAT64, 6to4, Teredo and the old IPv4-compatible form, which can carry any IPv4 address, are refused. */
+ * NAT64, 6to4, Teredo and the old IPv4-compatible form, which can carry any IPv4 address, are refused, as are the IPv6
+ * documentation (2001:db8::/32, 3fff::/20) and SRv6 (5f00::/16) ranges that IANA lists as not globally reachable. */
 function cs_ip_public(string $ip): bool {
   $b = @inet_pton(trim($ip, '[]'));
   if ($b === false) return false;
@@ -20,7 +28,7 @@ function cs_ip_public(string $ip): bool {
   $nets = strlen($b) === 4
     ? ['0.0.0.0/8', '10.0.0.0/8', '100.64.0.0/10', '127.0.0.0/8', '169.254.0.0/16', '172.16.0.0/12', '192.0.0.0/24', '192.0.2.0/24',
        '192.88.99.0/24', '192.168.0.0/16', '198.18.0.0/15', '198.51.100.0/24', '203.0.113.0/24', '224.0.0.0/4', '240.0.0.0/4']
-    : ['::/96', '64:ff9b::/96', '64:ff9b:1::/48', '100::/64', '2001::/32', '2001:db8::/32', '2002::/16', 'fc00::/7', 'fe80::/10', 'fec0::/10', 'ff00::/8'];
+    : ['::/96', '64:ff9b::/96', '64:ff9b:1::/48', '100::/64', '2001::/32', '2001:db8::/32', '2002::/16', '3fff::/20', '5f00::/16', 'fc00::/7', 'fe80::/10', 'fec0::/10', 'ff00::/8'];
   foreach ($nets as $n) {
     [$net, $len] = explode('/', $n); $nb = inet_pton($net); $len = (int)$len;
     $bytes = intdiv($len, 8); $bits = $len % 8;
@@ -30,11 +38,12 @@ function cs_ip_public(string $ip): bool {
   return true;
 }
 /* Is $ip an address of this server itself, ex. a public address on one of its interfaces, where the webGUI answers too.
+ * The interfaces are read again on every call, so an address a server gets during a check counts at once.
  * CS_TEST_OWN_IPS="ip,ip" stands in for the interfaces in the tests. */
 function cs_ip_own(string $ip): bool {
   static $own = null, $from = null;
   $t = getenv('CS_TEST_OWN_IPS');
-  if ($own === null || $from !== $t) {
+  if ($own === null || $from !== $t || $t === false) {
     $own = []; $from = $t;
     if ($t !== false) $list = array_filter(explode(',', $t));
     else { $list = []; foreach ((function_exists('net_get_interfaces') ? @net_get_interfaces() : []) ?: [] as $if) foreach ($if['unicast'] ?? [] as $u) if (!empty($u['address'])) $list[] = $u['address']; }
@@ -112,20 +121,23 @@ function cs_http_next($h, int $code): string {
  * CS_HTTP_LOCAL for one that is, or redirects to, a local address; no entry when there was no answer. */
 function cs_http_status(array $urls): array {
   $mh = curl_multi_init(); $res = []; $active = [];
-  $queue = array_map(fn($u) => [$u, $u, 0], array_values($urls));
+  $queue = array_map(fn($u) => [$u, $u, 0, null], array_values($urls));
   $add = function (array $q) use ($mh, &$active, &$res) {
-    [$u, $orig, $hops] = $q;
-    $h = cs_http_handle($u, [CURLOPT_NOBODY => true, CURLOPT_CONNECTTIMEOUT => 6, CURLOPT_TIMEOUT => 10]);
+    [$u, $orig, $hops, $end] = $q;
+    $end = $end ?? microtime(true) + cs_http_time();
+    if (($time = cs_http_left($end)) === null) return;
+    $h = cs_http_handle($u, [CURLOPT_NOBODY => true] + $time);
     if (is_string($h)) { if ($h === 'local') $res[$orig] = CS_HTTP_LOCAL; return; }
-    curl_multi_add_handle($mh, $h); $active[spl_object_id($h)] = [$h, $orig, $hops];
+    curl_multi_add_handle($mh, $h); $active[spl_object_id($h)] = [$h, $orig, $hops, $end];
   };
   do {
     while (count($active) < 6 && $queue) $add(array_shift($queue));
     curl_multi_exec($mh, $running);
     while (($i = curl_multi_info_read($mh)) !== false) {
-      [$h, $orig, $hops] = $active[spl_object_id($i['handle'])];
+      [$h, $orig, $hops, $end] = $active[spl_object_id($i['handle'])];
       $code = (int)curl_getinfo($h, CURLINFO_RESPONSE_CODE); $next = cs_http_next($h, $code);
-      if ($next !== '' && $hops < CS_HTTP_HOPS) $queue[] = [$next, $orig, $hops + 1];
+      /* the next hop goes first in line: its time already runs */
+      if ($next !== '' && $hops < CS_HTTP_HOPS) array_unshift($queue, [$next, $orig, $hops + 1, $end]);
       elseif ($code > 0) $res[$orig] = $code;
       curl_multi_remove_handle($mh, $h); unset($active[spl_object_id($h)]);
       if (PHP_VERSION_ID < 80000) curl_close($h);
@@ -140,8 +152,9 @@ function cs_http_status(array $urls): array {
 function cs_http_files(array $urls, int $max): array {
   $out = ['files' => [], 'local' => []];
   foreach ($urls as $u) {
-    for ($at = $u, $hops = 0; ; $hops++) {
-      $h = cs_http_handle($at, [CURLOPT_RETURNTRANSFER => true, CURLOPT_CONNECTTIMEOUT => 6, CURLOPT_TIMEOUT => 10, CURLOPT_MAXFILESIZE => $max,
+    for ($at = $u, $hops = 0, $end = microtime(true) + cs_http_time(); ; $hops++) {
+      if (($time = cs_http_left($end)) === null) break;
+      $h = cs_http_handle($at, $time + [CURLOPT_RETURNTRANSFER => true, CURLOPT_MAXFILESIZE => $max,
         CURLOPT_NOPROGRESS => false, CURLOPT_XFERINFOFUNCTION => fn($c, $total, $now) => ($total > $max || $now > $max) ? 1 : 0]);
       if (is_string($h)) { if ($h === 'local') $out['local'][$u] = true; break; }
       $body = curl_exec($h); $code = (int)curl_getinfo($h, CURLINFO_RESPONSE_CODE); $next = cs_http_next($h, $code);

@@ -63,8 +63,19 @@ foreach (['ok.xml', 'to-relative', 'to-public', 'two'] as $p) {
   $st = cs_http_status(["$R/$p"]); $fl = cs_http_files(["$R/$p"], 4096);
   t(($st["$R/$p"] ?? null) === 200 && strpos($fl['files']["$R/$p"] ?? '', 'OK-BODY') !== false, "$p: public, answers 200 with the file");
 }
+/* one time limit for an address and all its redirects: a chain of 3 slow hops (0.8 s each) answers with 5 s for it all,
+ * and gives no answer with 2 s (before, each hop had its own 10 s, so one address could take 40 s) */
+putenv('CS_TEST_HTTP_TIME=5');
+$st = cs_http_status(["$R/slow1"]); $fl = cs_http_files(["$R/slow1"], 4096);
+t(($st["$R/slow1"] ?? null) === 200 && strpos($fl['files']["$R/slow1"] ?? '', 'OK-BODY') !== false, 'control: the slow chain answers within 5 s for it all');
+putenv('CS_TEST_HTTP_TIME=2'); $t0 = microtime(true);
+$st = cs_http_status(["$R/slow1", "$R/ok.xml"]); $fl = cs_http_files(["$R/slow1"], 4096); $took = microtime(true) - $t0;
+t(!isset($st["$R/slow1"]) && !$fl['files'] && !$fl['local'] && ($st["$R/ok.xml"] ?? null) === 200 && $took < 6, sprintf('2 s for an address and its redirects: the slow chain gives no answer, a quick address still does (%.1f s)', $took));
+putenv('CS_TEST_HTTP_TIME');
+t(!cs_ip_public('3fff::1') && !cs_ip_public('5f00::1') && cs_ip_public('2606:4700::1111'), 'IPv6 documentation 3fff::/20 and SRv6 5f00::/16 are not public; a global address is');
 /* a proxy from the environment would resolve the name itself, past the pin: no proxy is used. The inside stand-in plays
  * the proxy; the control runs the net.php before this fix (dfa412d) in a child process with the same proxy */
+putenv('no_proxy'); putenv('NO_PROXY'); /* a no_proxy from the caller would make the control below pass by itself */
 putenv("http_proxy=http://127.0.0.1:$in"); putenv("https_proxy=http://127.0.0.1:$in"); putenv("all_proxy=http://127.0.0.1:$in");
 $st = cs_http_status(["$R/ok.xml"]); $fl = cs_http_files(["$R/ok.xml"], 4096);
 t(($st["$R/ok.xml"] ?? null) === 200 && strpos($fl['files']["$R/ok.xml"] ?? '', 'OK-BODY') !== false && $inside() === '', 'a proxy set in the environment is not used: the checked address answers, the proxy gets nothing');
@@ -139,6 +150,7 @@ if (getenv('CS_NET_LIVE')) {
   $cl = "$W/proxy-line.txt"; @unlink($cl); $cport = 18863;
   $catcher = proc_open(['php', '-r', '$s = stream_socket_server("tcp://127.0.0.1:' . $cport . '"); while ($c = @stream_socket_accept($s, 30)) { file_put_contents(' . var_export($cl, true) . ', fgets($c), FILE_APPEND); fclose($c); }'], [], $pipes);
   usleep(300000);
+  putenv('no_proxy'); putenv('NO_PROXY');
   putenv("https_proxy=http://127.0.0.1:$cport"); putenv("all_proxy=http://127.0.0.1:$cport");
   require_once "$P/include/registry.php";
   [$code] = cs_registry_get('https://registry-1.docker.io/v2/');
