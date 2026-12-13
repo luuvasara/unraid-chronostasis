@@ -409,6 +409,8 @@ const CS_PARAM_NOTES = [
   '--init' => ['Runs an init process as the first process in the container, which forwards signals and reaps zombie processes.', 'https://docs.docker.com/reference/cli/docker/container/run/'],
   '--shm-size' => ['The size of /dev/shm, the shared memory folder of the container.', 'https://docs.docker.com/reference/cli/docker/container/run/'],
 ];
+/* options whose value may go on with ":" and the mount's own options (Docker run reference: --tmpfs, --volume, --device) */
+const CS_PARAM_OWN_OPTS = ['--tmpfs', '--volume', '--device'];
 function cs_param_name(string $key): string { return explode(' ', $key, 2)[0]; }
 /* the value an option is compared by: a flag written as --init=true is the flag */
 function cs_param_value(array $o) { return $o['value'] === 'true' && in_array(cs_param_name($o['key']), CS_PARAM_FLAGS, true) ? null : $o['value']; }
@@ -431,12 +433,17 @@ function cs_param_findings(string $saved, string $tpl, string $where = 'extra'):
   /* Post Arguments: after a bare -- every word is a plain word to the program, so an option put at the end would not be
      read as one; and the word after an option may be its value or the program's next word (server --verbose run), so
      an option written with its value as a separate word, on either side, is neither added nor replaced */
+  /* Docker's own mount options after a ":" on the same path are yours to keep: the template's --tmpfs=/run is set by
+     --tmpfs=/run:rw,noexec,size=16m, and -v /a:/b by -v /a:/b:ro. Only for the options where ":" adds options to the same
+     mount (not --publish, where 8080 and 8080:80 are other ports) */
+  $extends = fn(string $k, $tv) => $where === 'extra' && in_array(cs_param_name($k), CS_PARAM_OWN_OPTS, true) && is_string($tv) && $tv !== ''
+    && is_string($have[$k] ?? null) && strncmp($have[$k], "$tv:", strlen($tv) + 1) === 0;
   $endMark = $where === 'post' && in_array(['--'], array_map(fn($o) => $o['words'], array_merge($mine, $theirs)), true);
   $twoWords = fn(string $k) => $where === 'post' && (bool)array_filter(array_merge($mine, $theirs), fn($o) => $o['key'] === $k && count($o['words']) > 1);
   $out = []; $seen = [];
   foreach ($opts as $o) {
     $k = $o['key'];
-    if (isset($seen[$k]) || (array_key_exists($k, $have) && $have[$k] === cs_param_value($o))) continue;
+    if (isset($seen[$k]) || (array_key_exists($k, $have) && ($have[$k] === cs_param_value($o) || $extends($k, cs_param_value($o))))) continue;
     $seen[$k] = true;
     $had = array_key_exists($k, $have);
     $text = implode(' ', array_map('cs_shell_word', $o['words']));

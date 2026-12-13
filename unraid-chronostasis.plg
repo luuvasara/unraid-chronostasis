@@ -7,7 +7,7 @@
   <!ENTITY pluginURL "&gitURL;/&name;.plg">
   <!ENTITY pkg       "&name;-&version;-x86_64-1.txz">
   <!ENTITY pkgURL    "&gitURL;/packages/&pkg;">
-  <!ENTITY md5       "a1e8e27f38a50c83068a39888838af48">
+  <!ENTITY md5       "7407d2c427c58c3b34fffff9db754f57">
 ]>
 <!-- Compares saved Docker templates with Community Applications and helps upgrade them through Unraid's form.
      Bump &version; on EVERY change (YYYY.MM.DD plus an optional letter); build.sh fills in &md5; and makes CHANGELOG.md from <CHANGES>, the one place to write the changes.
@@ -18,7 +18,7 @@
 <CHANGES>
 ###2026.12.13a
 - Extra Parameters: an option the template sets and old settings do not, ex. --tmpfs=/run, now has the answer "Add to Extra Parameters". It puts only the template's words at the end of yours; your own words stay exactly as written, quotes included. The Upgrade page shows Extra Parameters before and after, and nothing changes until you press Apply in Unraid's form, which recreates the container. "Leave it out of mine" stops asking. An option you set another way keeps "Use the template's" or "Keep mine".
-- Fix: the same option written another way, ex. --tmpfs /run in old settings and --tmpfs=/run in the template, or -e TZ=UTC and --env=TZ=UTC, was shown as set otherwise. Options are now compared by their value, not their words.
+- Fix: the same option written another way, ex. --tmpfs /run in old settings and --tmpfs=/run in the template, or -e TZ=UTC and --env=TZ=UTC, was shown as set otherwise. Options are now compared by their value, not their words, and mount options of your own on the same path count as set, ex. --tmpfs=/run:noexec,size=16m for a template's --tmpfs=/run (also -v and --device).
 - Each Extra Parameters difference gives the template's own reason where it has one, read from the change log in the template file (or else its description), and a short note from Docker's documentation for --tmpfs, --restart, --init and --shm-size, with a link. Where the template history cannot tell whether the template added an option after you installed the app or you took it out, the card says so.
 - Extra Parameters that use the shell (ex. $( ), a pipe, a ; or a # comment), run over more than one line, or end in a backslash are not compared option by option and get no answer. The card says why and names the template's words; yours are not shown.
 - Post Arguments are compared the same way, as long as they start with the same command as the template's; when the command differs the card says so and offers no change. Nor is a change offered after a -- that ends the options, or to add or replace an option whose value is written as a separate word (in server --verbose run the run may be the next command); written as --verbose=run it is offered.

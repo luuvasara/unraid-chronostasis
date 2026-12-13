@@ -50,7 +50,7 @@ t(isset($open['url']) && (string)simplexml_load_file(cs_upgrade_file('canarypad'
 /* 2. control: the same option in the other spelling, or the same spelling: no finding */
 t($params($app('canaryspelled')) === [], 'control: --tmpfs /run in old settings, --tmpfs=/run in the template: no finding');
 t(cs_param_findings('--tmpfs=/run', '--tmpfs=/run') === [] && cs_param_findings('-e TZ=UTC', '--env=TZ=UTC') === [] && cs_param_findings('--init=true', '--init') === [] && cs_param_findings('--init', '--init=true') === [], 'control: same spelling, -e and --env=, a flag written =true on either side');
-t(count(cs_param_findings('--tmpfs /run:noexec', '--tmpfs=/run')) === 1 && cs_param_findings('--tmpfs /run:noexec', '--tmpfs=/run')[0]['action'] === 'replace', 'the same path with other mount options is set otherwise: replace');
+t(cs_param_findings('--tmpfs /run:noexec', '--tmpfs=/run') === [], 'the same path with mount options of your own is set: no finding (before the fix: replace, which dropped them)');
 
 /* 3. options of your own stay, the new one goes at the end */
 $a = $app('canaryown'); $p = $params($a);
@@ -130,6 +130,18 @@ $c = $pf('server --log-level warn', 'server --log-level=info', 'post');
 t(count($c) === 1 && $c[0]['refused'] === 'words', 'control for two words: yours written with a separate value is not replaced either');
 $c = $pf('server --log-level=warn', 'server --log-level=info', 'post');
 t(count($c) === 1 && $c[0]['action'] === 'replace', 'control: both written --opt=value can be replaced');
+/* live check 2026-12-13: your own mount options on the same path count as set (no finding); controls */
+$c = $pf('--tmpfs=/run:rw,noexec,nosuid,size=16m --memory=512m --cap-drop=ALL', '--tmpfs=/run', 'extra');
+t($c === [], 'your --tmpfs=/run:rw,noexec,nosuid,size=16m sets the template\'s --tmpfs=/run: no finding');
+t($pf('--tmpfs /run:size=16m', '--tmpfs /run', 'extra') === [] && $pf('-v /a:/b:ro', '-v /a:/b', 'extra') === [] && $pf('--device=/dev/dri:/dev/dri', '--device=/dev/dri', 'extra') === [], 'the other spelling, -v with :ro and --device with a path: no finding');
+$c = $pf('--tmpfs=/run', '--tmpfs=/run:size=16m', 'extra');
+t(count($c) === 1 && $c[0]['action'] === 'replace', 'control: the template adds mount options to yours: differs, replace offered');
+$c = $pf('--tmpfs=/runner:size=1m', '--tmpfs=/run', 'extra');
+t(count($c) === 1 && $c[0]['action'] === 'add', 'control: another path that starts the same is not the same mount');
+$c = $pf('--tmpfs=/run=x', '--tmpfs=/run', 'extra');
+t(count($c) === 1 && $c[0]['action'] === 'replace', 'control: only a ":" starts mount options (/run=x is another value)');
+$c = $pf('-p 8080:80', '-p 8080', 'extra');
+t(count($c) === 1 && $c[0]['action'] === 'replace', 'control: --publish 8080:80 is not 8080 with options');
 /* CodeRabbit round of 2026-12-13 (cr7) */
 $c = $pf('server', 'server --verbose run', 'post');
 t(count($c) === 1 && $c[0]['refused'] === 'words' && $c[0]['action'] === '', 'Post Arguments: an added option with a separate word (maybe the next command) is not added');
