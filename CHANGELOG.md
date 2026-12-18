@@ -2,6 +2,10 @@
 
 Copied by the build from the <CHANGES> block of unraid-chronostasis.plg; edit the .plg, not this file.
 
+## 2026.12.18a
+- Author shown as luuvasara.
+
+
 ## 2026.12.13b
 - Fix: "I did not press Apply" that could not be recorded (for example the flash drive is full) showed nothing, and the card stayed as it was. The page now says so, as Open does: "The answer could not be recorded, so nothing was changed." 2026.12.11a said Cancel did this, but the message was missing.
 - The note on Docker Hub's pull limit quotes Docker's pulls page: 100 pulls in 6 hours per IPv4 address or IPv6 /64 subnet without an account.
