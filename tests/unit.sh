@@ -150,4 +150,8 @@ for _ in $(seq 1 50); do flock -n "$SH/run/check.lock" true && break; sleep 0.1;
 J=$(CS_RUN=$SH/run CS_CACHE=$W/cache CS_CONFIG=$W/noconfig php "$P/include/status.php")
 python3 -I -c 'import json,sys; s=json.loads(sys.argv[1]); sys.exit(0 if (s["running"],s["error"])==(False,"No feed") else 1)' "$J" \
   && ok "a check that ends at once keeps its own error (the helper wrote Starting first)" || bad "the helper's Starting came after the check ended: $(cut -c1-120 <<<"$J")"
+# the Plugins page and the Settings page read this picture; the store reads icon.png at the repository root
+I=$HERE/src/usr/local/emhttp/plugins/unraid-chronostasis/images/chronostasis.png
+[ -s "$I" ] && grep -q 'icon="chronostasis.png"' "$HERE/unraid-chronostasis.plg" && grep -q '^Icon="chronostasis.png"' "$HERE/src/usr/local/emhttp/plugins/unraid-chronostasis/Chronostasis.page" && [ -s "$HERE/icon.png" ] && grep -q '/main/icon.png<' "$HERE/plugins/unraid-chronostasis.xml" \
+  && ok "icon wired into the .plg, the page and the template" || bad "icon wiring"
 exit $fail

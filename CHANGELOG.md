@@ -2,9 +2,11 @@
 
 Copied by the build from the <CHANGES> block of unraid-chronostasis.plg; edit the .plg, not this file.
 
+## 2026.12.23a
+- The Plugins page and the Settings page show the plugin's own icon, the same picture as in Community Applications. They showed a general symbol, because the package did not include the picture.
+
 ## 2026.12.18a
 - Author shown as luuvasara.
-
 
 ## 2026.12.13b
 - Fix: "I did not press Apply" that could not be recorded (for example the flash drive is full) showed nothing, and the card stayed as it was. The page now says so, as Open does: "The answer could not be recorded, so nothing was changed." 2026.12.11a said Cancel did this, but the message was missing.

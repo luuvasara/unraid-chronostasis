@@ -2,23 +2,24 @@
 <!DOCTYPE PLUGIN [
   <!ENTITY name      "unraid-chronostasis">
   <!ENTITY author    "luuvasara">
-  <!ENTITY version   "2026.12.18a">
+  <!ENTITY version   "2026.12.23a">
   <!ENTITY gitURL    "https://raw.githubusercontent.com/luuvasara/unraid-chronostasis/main">
   <!ENTITY pluginURL "&gitURL;/&name;.plg">
   <!ENTITY pkg       "&name;-&version;-x86_64-1.txz">
   <!ENTITY pkgURL    "&gitURL;/packages/&pkg;">
-  <!ENTITY md5       "f7aa83481ec7e8a4817ba239ce1ecb69">
+  <!ENTITY md5       "84f81830842fb07094d78f508dfd7e62">
 ]>
 <!-- Compares saved Docker templates with Community Applications and helps upgrade them through Unraid's form.
      Bump &version; on EVERY change (YYYY.MM.DD plus an optional letter); build.sh fills in &md5; and makes CHANGELOG.md from <CHANGES>, the one place to write the changes.
      The install step runs at every boot: it must never check or download anything. -->
-<PLUGIN name="&name;" author="&author;" version="&version;" min="6.12.0" icon="clock-o"
+<PLUGIN name="&name;" author="&author;" version="&version;" min="6.12.0" icon="chronostasis.png"
         launch="Settings/Chronostasis" pluginURL="&pluginURL;" support="https://github.com/luuvasara/unraid-chronostasis/issues">
 
 <CHANGES>
+###2026.12.23a
+- The Plugins page and the Settings page show the plugin's own icon, the same picture as in Community Applications. They showed a general symbol, because the package did not include the picture.
 ###2026.12.18a
 - Author shown as luuvasara.
-
 ###2026.12.13b
 - Fix: "I did not press Apply" that could not be recorded (for example the flash drive is full) showed nothing, and the card stayed as it was. The page now says so, as Open does: "The answer could not be recorded, so nothing was changed." 2026.12.11a said Cancel did this, but the message was missing.
 - The note on Docker Hub's pull limit quotes Docker's pulls page: 100 pulls in 6 hours per IPv4 address or IPv6 /64 subnet without an account.
